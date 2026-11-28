@@ -89,7 +89,7 @@ public final class Engine {
          *  how long the root part may run, the free space it needs on /data (the root texts and the zip), how long a
          *  zip that did not go out is kept to go on with (the server keeps an unfinished upload a day) */
         public List<String> dumpUrls = org.lumen.report.ReportUrl.DEFAULTS;
-        public long dumpTimeoutMs = 20 * 60 * 1000L;
+        public long dumpTimeoutMs = 4 * 60 * 1000L;
         public long dumpSpaceBytes = 600L << 20;
         public long dumpKeepMs = 20 * 3600 * 1000L;
         /** this app's version, written into the system info */
@@ -139,6 +139,8 @@ public final class Engine {
     public Detection det;
     /** the signed catalog in use (null: none verified yet) */
     public Catalog catalog;
+    /** the last catalog download failed for the network and a verified copy is kept (the newest build cannot be read now) */
+    public boolean catalogOffline;
     /** the build the last check found (the chosen one), null before */
     public Catalog.Build build;
     public TrialState trial = TrialState.NONE;
@@ -288,6 +290,7 @@ public final class Engine {
      */
     public boolean refreshCatalog() {
         Catalog old = currentCatalog();
+        catalogOffline = false;
         byte[] json, sig;
         try {
             json = http.fetch(cfg.catalogUrl, 1 << 20);
@@ -295,6 +298,7 @@ public final class Engine {
         } catch (IOException e) {
             String why = e.getMessage() == null ? e.toString() : e.getMessage();
             l.log("catalog not downloaded: " + why);
+            catalogOffline = old != null;
             if (old != null) l.message(Msg.CATALOG_OFFLINE, day(old.serial));
             else l.message(Msg.NET_FAILED, why);
             return false;
@@ -444,10 +448,16 @@ public final class Engine {
     /**
      * Detection, root probe, the build's signed files, free space. Writes nothing except the app's own state file.
      */
-    public boolean check() {
+    public boolean check() { return check(false); }
+
+    /** offlineOk: the Start of an image this app already downloaded, verified and prepared may go on with the kept
+     *  catalog when the network is down (the newest build cannot be downloaded then); every other path needs a fresh
+     *  catalog. */
+    boolean check(boolean offlineOk) {
         l.step(InstallStep.CHECK, StepStatus.RUNNING);
         // the catalog first, every time: what this model may get is the catalog's
-        if (!refreshCatalog()) {
+        boolean fresh = refreshCatalog();
+        if (!fresh && !(offlineOk && catalogOffline && heldVerified())) {
             l.step(InstallStep.CHECK, StepStatus.FAILED);
             det = detect();
             return false;
@@ -498,7 +508,11 @@ public final class Engine {
             boolean ours = m.code.equals(state("trial.model")) && !state("trial.version").isEmpty();
             trial = ours ? TrialState.OURS : TrialState.OTHER;
             saveState();
-            if (ours) return fail(InstallStep.CHECK, Msg.TRIAL_INSTALLED, state("trial.version"));
+            if (ours) {
+                fail(InstallStep.CHECK, Msg.TRIAL_INSTALLED, state("trial.version"));
+                staleNote();   // a newer build than the installed Lumen OS Live: said, Prepare the new one leads
+                return false;
+            }
             return fail(InstallStep.CHECK, Msg.TRIAL_INSTALLED_OTHER);
         }
         trial = TrialState.NONE;
@@ -506,6 +520,20 @@ public final class Engine {
 
         // the build of the catalog, checked against its own signed SHA256SUMS and the file on the server
         Catalog.Build b = d.build;
+        if (!fresh) {
+            // offline Start: only the image this app downloaded and verified for this model; the kept catalog names the
+            // same build, or a newer one that cannot be downloaded now (never a build the catalog went back from)
+            if (!m.code.equals(state("model")) || !b.sha256.equals(state("image.sha")) && cmpVersion(b.version, state("version")) <= 0) {
+                return fail(InstallStep.CHECK, Msg.NOT_READY);
+            }
+            imageUrl = state("image.url");
+            imageSize = parseLong(state("image.size"));
+            version = state("version");
+            imageName = state("image.name");
+            imageSha = state("image.sha");
+            l.log("offline: the downloaded build " + version + " (catalog " + b.version + ")");
+            l.message(Msg.RELEASE_FOUND, version, mb(imageSize));
+        } else {
         l.log("build " + b.channel + " " + b.version + " (" + b.image + ")");
         try {
             byte[] sums = http.fetch(b.sums, 64 * 1024);
@@ -527,7 +555,7 @@ public final class Engine {
         if (imageSize <= 0 || imageSize % AvbTail.BS != 0 || imageSize > Catalog.MAX_IMAGE) {
             return fail(InstallStep.CHECK, Msg.IMAGE_SIZE_BAD, String.valueOf(imageSize));
         }
-        // another build or another model: the old download is dropped
+        // another build or another model: the old download (and its prepared tail) is dropped
         if (!imageSha.equals(state("image.sha")) || !m.code.equals(state("model"))) forgetImage();
         set("model", m.code);
         set("version", version);
@@ -537,9 +565,10 @@ public final class Engine {
         set("image.url", imageUrl);
         set("image.install", b.install ? "1" : "0");
         set("image.clears", b.clearsLeftovers ? "1" : "0");
+        }
         set("leftovers.kib", String.valueOf(leftoverKib));
         saveState();
-        l.message(Msg.RELEASE_FOUND, version, mb(imageSize));
+        if (fresh) l.message(Msg.RELEASE_FOUND, version, mb(imageSize));
 
         // space on /data: the trial's files must be there (they are only ever made on /data; pinned, allocated in
         // full): the trial system (image + tail), the trial's userdata, and on Virtual A/B the size of super that is
@@ -676,16 +705,66 @@ public final class Engine {
     }
 
     private void handoverMessage() {
-        if (handover() == 1) l.message(Msg.HANDOVER_YES);
+        Closed c = closed();
+        if (c == null) l.message(Msg.HANDOVER_YES);
+        else if (c == Closed.STOCK) l.message(Msg.HANDOVER_NO_STOCK, version, stockName(), join(installStock()));
+        else if (c == Closed.LEFTOVERS) l.message(Msg.HANDOVER_NO_LEFTOVERS, version, leftoverMb());
         else l.message(Msg.HANDOVER_NO, version);
     }
 
+    /** Why the install from the trial is closed for this build on this projector; the app names it, never one catch-all. */
+    public enum Closed {
+        /** the build carries no installer (its image has none) */
+        BUILD,
+        /** no stock version of this model installs (the catalog opens none) */
+        MODEL,
+        /** the model installs, but not on the stock version this projector runs */
+        STOCK,
+        /** open here, but a finished XGIMI update left working files in super and this build does not clear them */
+        LEFTOVERS
+    }
+
+    /** the first cause that holds, null when the build installs itself from the trial here */
+    public Closed closed() {
+        if (!"1".equals(state("image.install"))) return Closed.BUILD;
+        if (installStock().isEmpty()) return Closed.MODEL;
+        if (det.stockRow == null || !det.stockRow.install) return Closed.STOCK;
+        if (parseLong(state("leftovers.kib")) > 0 && !"1".equals(state("image.clears"))) return Closed.LEFTOVERS;
+        return null;
+    }
+
     /** 1: the build installs itself from the trial on this stock version (the catalog says both), and what a finished
-     *  XGIMI update left is either not there or cleared by this build's install; 0: it does not. */
-    public int handover() {
-        boolean open = "1".equals(state("image.install")) && det != null && det.stockRow != null && det.stockRow.install;
-        boolean left = parseLong(state("leftovers.kib")) > 0 && !"1".equals(state("image.clears"));
-        return open && !left ? 1 : 0;
+     *  XGIMI update left is either not there or cleared by this build's install; 0: it does not ({@link #closed}). */
+    public int handover() { return closed() == null ? 1 : 0; }
+
+    /** the stock versions of this model the catalog opens the install on, in catalog order */
+    List<String> installStock() {
+        List<String> out = new ArrayList<>();
+        if (det == null || det.model == null) return out;
+        for (String v : det.model.stockVersions()) {
+            Catalog.Stock st = det.model.stock(v);
+            if (st != null && st.install) out.add(v);
+        }
+        return out;
+    }
+
+    private String stockName() { return det == null || det.stock.isEmpty() ? "?" : det.stock; }
+
+    private String leftoverMb() { return mb(parseLong(state("leftovers.kib")) * 1024); }
+
+    /** the line a prepared trial that cannot install itself shows: its cause ({@link #closed}) */
+    public Msg trialOnlyMsg() {
+        Closed c = closed();
+        return c == Closed.STOCK ? Msg.TRIAL_ONLY_STOCK : c == Closed.LEFTOVERS ? Msg.TRIAL_ONLY_LEFTOVERS : Msg.TRIAL_ONLY;
+    }
+
+    /** the args of {@link #trialOnlyMsg} */
+    public String[] trialOnlyArgs() {
+        Closed c = closed();
+        String name = det == null ? "?" : det.name;
+        if (c == Closed.STOCK) return new String[] { name, stockName(), join(installStock()) };
+        if (c == Closed.LEFTOVERS) return new String[] { name, leftoverMb() };
+        return new String[] { name };
     }
 
     private boolean verified() {
@@ -743,6 +822,70 @@ public final class Engine {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    /** the image this app downloaded is complete and verified, by the state alone (also before a check of this run set
+     *  the fields) */
+    boolean heldVerified() {
+        String sha = state("image.sha");
+        File f = imageFile();
+        return !sha.isEmpty() && sha.equals(state("image.verified")) && f.length() == parseLong(state("image.size"))
+                && String.valueOf(f.lastModified()).equals(state("image.mtime"));
+    }
+
+    private static final java.util.regex.Pattern VERSION = java.util.regex.Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)(?:-beta(\\d+))?(?:-.*)?");
+
+    /** Lumen OS versions x.y.z[-betaN][-anything]: a beta is older than its x.y.z. &gt;0: a is newer than b, 0: the same or
+     *  not comparable, &lt;0: older. */
+    public static int cmpVersion(String a, String b) {
+        java.util.regex.Matcher x = VERSION.matcher(a == null ? "" : a), y = VERSION.matcher(b == null ? "" : b);
+        if (!x.matches() || !y.matches()) return 0;
+        for (int i = 1; i <= 3; i++) {
+            int c = Long.compare(Long.parseLong(x.group(i)), Long.parseLong(y.group(i)));
+            if (c != 0) return c;
+        }
+        return Long.compare(x.group(4) == null ? Long.MAX_VALUE : Long.parseLong(x.group(4)),
+                y.group(4) == null ? Long.MAX_VALUE : Long.parseLong(y.group(4)));
+    }
+
+    /** The catalog's build for this model and stock version (the chosen Version) is not the image this app downloaded
+     *  or prepared for it: that image is never started while the catalog can be read. */
+    public boolean imageStale() {
+        Detection d = det;
+        if (d == null || d.build == null || d.model == null || state("image.sha").isEmpty()) return false;
+        return d.model.code.equals(state("model")) && !d.build.sha256.equals(state("image.sha"));
+    }
+
+    /** the catalog's build when it is newer than what this app holds for the model: the downloaded or prepared image,
+     *  else the Lumen OS Live it installed; null = nothing newer */
+    public String newerBuild() {
+        Detection d = det;
+        if (d == null || d.build == null || d.model == null) return null;
+        String have = imageStale() ? state("version") : d.model.code.equals(state("trial.model")) ? state("trial.version") : "";
+        return !have.isEmpty() && cmpVersion(d.build.version, have) > 0 ? d.build.version : null;
+    }
+
+    /** says why what this app holds is not started: a newer build is out, or the catalog names another one now */
+    public void staleNote() {
+        String n = newerBuild();
+        if (n != null) l.message(Msg.NEWER_BUILD, n);
+        else if (imageStale()) l.message(Msg.BUILD_CHANGED, det.build.version);
+    }
+
+    /**
+     * The Start button: the catalog again first. When it names a newer build (or another one) than the prepared image,
+     * nothing starts and the screen offers the newest. Offline with a kept catalog the prepared image may start: the
+     * newest cannot be downloaded then (check(true) refuses a build the catalog went back from).
+     */
+    public boolean startNewest() {
+        boolean fresh = refreshCatalog();
+        det = detect();
+        if (fresh && imageStale() || !fresh && !catalogOffline) {
+            if (fresh) staleNote();
+            l.step(InstallStep.START, StepStatus.FAILED);
+            return false;
+        }
+        return check(!fresh) && download() && verify() && prepare() && start();
     }
 
     /** the catalog has a trial build for this model and lists this stock version */
@@ -1060,6 +1203,15 @@ public final class Engine {
     /** Arm the installed trial for one more boot (gsi_tool enable --single-boot). */
     public boolean enableAgain() {
         l.step(InstallStep.START, StepStatus.RUNNING);
+        // the installed Lumen OS Live starts again only while the catalog names nothing newer (offline: it may)
+        if (refreshCatalog()) {
+            det = detect();
+            if (newerBuild() != null) {
+                staleNote();
+                l.step(InstallStep.START, StepStatus.FAILED);
+                return false;
+            }
+        }
         if (det == null || det.model == null || !canStart()) return fail(InstallStep.START, Msg.NOT_READY);
         // only a trial this app installed for this model (never another one)
         if (state("trial.version").isEmpty() || !det.model.code.equals(state("trial.model"))) return fail(InstallStep.START, Msg.NOT_READY);

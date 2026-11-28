@@ -255,7 +255,12 @@ dump)
   rm -rf "$D"; mkdir -p "$D" && chmod 777 "$D" || fail dump_dir "$D"
   # said first: the app takes what is there even when the job does not end in its time
   kv dump_dir "$D"
-  T=; have timeout && T="timeout 120"
+  # Time limits (LR-ARDG4Z, Lumen OS Live 1.0.12: 143 s of root work, 65 s of it in the tvconfig tree, and the
+  # functions of the table had no limit at all): a command line at most ROW_S, a table function at most FN_S (stopped
+  # with its children), the whole table at most BUDGET_S. Lines left when the budget is used up are listed in
+  # errors.txt as skipped. The slow parts (config trees, the settings app, permissions) come last.
+  ROW_S=${LI_DUMP_ROW_S:-25}; FN_S=${LI_DUMP_FN_S:-40}; BUDGET_S=${LI_DUMP_BUDGET_S:-110}
+  T=; have timeout && T="timeout $ROW_S"
   case "$J_SETTINGS_PKG" in *[!A-Za-z0-9._]*|.*|*..*) J_SETTINGS_PKG= ;; esac
   # what never leaves: Wi-Fi, accounts, keys, DRM, HDCP, calibration (a name with one of these is never read)
   NEVER='wifi|wpa|account|keystore|keybox|widevine|playready|drm|hdcp|attest|cert|secure|private|password|token|cali|persist'
@@ -274,9 +279,11 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
     printf '%s\n' \
       'getprop|getprop' \
       'root_env|@env' \
-      'logcat|logcat -d -b all -v threadtime' \
+      'logcat|logcat -d -b all -v threadtime || logcat -d -b main,system,crash,events -v threadtime' \
       'logcat_last|logcat -L -d -b all -v threadtime' \
       'pstore|@pstore' \
+      'lumen_left|@lumen_left' \
+      'misc|@misc' \
       'dmesg|dmesg' \
       'partitions|cat /proc/partitions' \
       'by_name|@by_name' \
@@ -300,29 +307,31 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
       'proc|for f in interrupts devices iomem misc buddyinfo vmstat zoneinfo asound/cards asound/pcm asound/devices bus/input/devices; do echo "== /proc/$f"; cat /proc/$f; done' \
       'sys|@sys' \
       'packages|pm list packages -f -U -i --show-versioncode; echo; echo disabled:; pm list packages -d; echo; pm list features; echo; pm list libraries; echo; pm list instrumentation' \
-      'permissions|pm list permissions -g -f' \
       'services|service list; echo; dumpsys -l; echo; lshal; echo; lshal -itrpc --neat' \
       'processes|ps -A -o USER,PID,PPID,VSZ,RSS,WCHAN,NAME; echo; ps -A -T -o PID,TID,NAME' \
       'xgimi_packages|for p in $(pm list packages | sed -n '\''s/^package:\(com\.xgimi\..*\)$/\1/p'\''); do echo "== $p"; dumpsys package "$p" | head -c 262144; done' \
       'settings|for n in global system secure; do echo "== $n"; settings list $n; done' \
-      'settings_app|@settings_app' \
       'build_props|for f in /system/build.prop /vendor/build.prop /odm/build.prop /odm/etc/build.prop /vendor/odm/etc/build.prop /product/etc/build.prop /system_ext/etc/build.prop /vendor_dlkm/etc/build.prop /vendor/etc/xgimimodelname/*/build.prop; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done' \
       'init|ls -lR /system/etc/init /vendor/etc/init /odm/etc/init /product/etc/init /system_ext/etc/init; for f in /system/etc/init/hw/*.rc /system/etc/init/*.rc /vendor/etc/init/*.rc /vendor/etc/init/hw/*.rc /odm/etc/init/*.rc /product/etc/init/*.rc /system_ext/etc/init/*.rc; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done' \
       'vintf|for f in /vendor/etc/vintf/*.xml /vendor/etc/vintf/manifest/*.xml /odm/etc/vintf/*.xml /odm/etc/vintf/manifest/*.xml /system/etc/vintf/*.xml /system/etc/vintf/manifest/*.xml; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done' \
-      'vendor_configs|@configs /vendor/etc /odm/etc /system/etc/permissions /system/etc/sysconfig /product/etc/permissions /product/etc/sysconfig /system_ext/etc/permissions' \
-      'tvconfig|@tvconfig' \
-      'xgimiconfig|@xgimiconfig' \
-      'xgimi_files|awk '\''$2 ~ /xgimi|tvconfig|tvservice/ {print $2}'\'' /proc/mounts | sort -u | while read -r m; do echo "== $m"; ls -lR "$m"; done' \
       'net|ip -br link; echo; ip link' \
       'audio_mixer|tinymix -D 0' \
       'anr|ls -l /data/anr /data/tombstones; for f in $(ls -t /data/anr 2>/dev/null | head -4); do echo "== /data/anr/$f"; head -c 2097152 "/data/anr/$f"; done'
     for v in $DUMPSYS; do
       case "$v" in
-        activity_*) echo "dumpsys_$v|dumpsys -t 60 activity ${v#activity_}" ;;
-        dropbox) echo "dumpsys_dropbox|dumpsys -t 60 dropbox --print" ;;
-        *) echo "dumpsys_$(echo "$v" | tr '.A-Z' '_a-z')|dumpsys -t 60 $v" ;;
+        activity_*) echo "dumpsys_$v|dumpsys -t 15 activity ${v#activity_}" ;;
+        dropbox) echo "dumpsys_dropbox|dumpsys -t 15 dropbox --print" ;;
+        *) echo "dumpsys_$(echo "$v" | tr '.A-Z' '_a-z')|dumpsys -t 15 $v" ;;
       esac
     done
+    # the slow ones last: what the budget leaves out is the least needed
+    printf '%s\n' \
+      'permissions|pm list permissions -g -f' \
+      'settings_app|@settings_app' \
+      'vendor_configs|@configs /vendor/etc /odm/etc /system/etc/permissions /system/etc/sysconfig /product/etc/permissions /product/etc/sysconfig /system_ext/etc/permissions' \
+      'tvconfig|@tvconfig' \
+      'xgimiconfig|@xgimiconfig' \
+      'xgimi_files|awk '\''$2 ~ /xgimi|tvconfig|tvservice/ {print $2}'\'' /proc/mounts | sort -u | while read -r m; do echo "== $m"; ls -lR "$m"; done'
   }
   cap_of() {   # bytes one output file may keep (its end)
     case "$1" in
@@ -349,6 +358,75 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
       echo "== $f"; tail -c 2097152 "$f"; echo
     done
   }
+  # what a Lumen OS start left when it did not finish (read only): the kernel log of the start before this one as stock
+  # saved it at its next start (dropbox SYSTEM_LAST_KMSG, recovery logs), the records the Lumen image keeps in /metadata
+  # (boot rescue z9x_rescue, update gate z9x_ota / lumen_ota, Google add-on z9x_gapps), Lumen's own persistent log in
+  # /data/misc/lumen_logs (the two newest starts) and the boot records of bootstat. LR-ARDG4Z: the one proof of how the
+  # installed Lumen OS ended was a SYSTEM_LAST_KMSG entry inside dumpsys dropbox.
+  dump_lumen_left() {
+    for f in $(ls -t "$DATA"/system/dropbox/SYSTEM_LAST_KMSG@* "$DATA"/system/dropbox/SYSTEM_RECOVERY_LOG@* \
+        "$DATA"/system/dropbox/SYSTEM_RECOVERY_KMSG@* "$DATA"/system/dropbox/SYSTEM_BOOT@* 2>/dev/null | head -12); do
+      [ -f "$f" ] || continue
+      case "$f" in
+        *.gz) echo "== $f (gzip, base64)"; head -c 262144 "$f" | base64 ;;
+        *) echo "== $f"; tail -c 262144 "$f" ;;
+      esac
+      echo
+    done
+    for d in "$METADATA"/z9x_rescue "$METADATA"/z9x_ota "$METADATA"/z9x_gapps "$METADATA"/lumen_ota; do
+      [ -d "$d" ] || continue
+      echo "== ls -laR $d"; ls -laR "$d" 2>&1
+      find "$d" -type f -size -1048577c 2>/dev/null | sort | while read -r f; do echo "== $f"; tail -c 262144 "$f"; echo; done
+    done
+    L=$DATA/misc/lumen_logs
+    if [ -d "$L" ]; then
+      echo "== ls -laR $L"; ls -laR "$L" 2>&1 | head -c 65536
+      for st in $(ls -t "$L" 2>/dev/null | head -2); do
+        for f in "$L/$st"/*; do [ -f "$f" ] && { echo "== $f"; tail -c 1048576 "$f"; echo; }; done
+      done
+    fi
+    echo "== $DATA/misc/bootstat"
+    for f in "$DATA"/misc/bootstat/*; do [ -f "$f" ] && echo "${f##*/} $(head -c 128 "$f" | tr '\n' ' ')"; done
+    return 0
+  }
+  # misc as MBOOT and recovery read it, without bootctl (some stock systems have none): the bootloader message (command,
+  # status, recovery arguments: text), the A/B block at 2 KiB and the virtual A/B message at 32 KiB (hex)
+  dump_misc() {
+    m=$BYNAME/misc
+    [ -e "$m" ] || { echo "no $m"; return 1; }
+    echo "== bootloader message (0-2047): command, status, recovery"
+    dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0'; echo
+    dd if="$m" bs=32 skip=1 count=1 2>/dev/null | tr -d '\0'; echo
+    dd if="$m" bs=64 skip=1 count=12 2>/dev/null | tr -d '\0'; echo
+    echo "== non-zero bytes in 0-2047: $(dd if="$m" bs=2048 count=1 2>/dev/null | tr -d '\0' | wc -c | tr -d ' ')"
+    echo "== A/B block (2048, 32 bytes)"; dd if="$m" bs=32 skip=64 count=1 2>/dev/null | od -An -tx1
+    echo "== virtual A/B message (32768, 64 bytes)"; dd if="$m" bs=64 skip=512 count=1 2>/dev/null | od -An -tx1
+  }
+  # a process and everything it started, children first (pgrep -P: toybox on the projector)
+  killtree() {
+    for kc in $(pgrep -P "$1" 2>/dev/null); do killtree "$kc"; done
+    kill -9 "$1" 2>/dev/null
+  }
+  # a table function in the background, stopped with its children after the given seconds (rc 124 then)
+  bounded() {
+    # the end is told by a marker file, never by kill -0: a finished child that its shell has not reaped yet still
+    # answers kill -0
+    bs=$1; bo=$2; shift 2
+    rm -f "$bo.rc"
+    { "$@" >"$bo" 2>&1 </dev/null; echo $? >"$bo.rc"; } &
+    bp=$!; bn=0
+    while [ ! -s "$bo.rc" ]; do
+      if [ "$bn" -ge $((bs * 5)) ]; then
+        killtree "$bp"; wait "$bp" 2>/dev/null; rm -f "$bo.rc"
+        printf '\n(stopped after %s s)\n' "$bs" >>"$bo"; return 124
+      fi
+      sleep 0.2; bn=$((bn + 1))
+    done
+    wait "$bp" 2>/dev/null
+    br=$(cat "$bo.rc"); rm -f "$bo.rc"
+    return "${br:-1}"
+  }
+
   # every by-name entry: name, target, size in KiB (no content)
   dump_by_name() {
     for e in "$BYNAME"/*; do
@@ -407,8 +485,10 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
       [ -d "$d" ] || { echo "== $d: none"; continue; }
       n=1
       echo "== ls -la $d"; ls -la "$d" 2>&1
-      for f in "$d"/last_install* "$d"/last_log "$d"/last_log.1 "$d"/last_kmsg "$d"/last_locale "$d"/command "$d"/log; do
-        [ -f "$f" ] && { echo "== $f"; tail -c 1048576 "$f"; echo; }
+      # every rotated copy (last_log.4 is the oldest run), the end of each: finish, BCB clear and reboot come last
+      for f in "$d"/last_install* "$d"/last_log "$d"/last_log.[0-9]* "$d"/last_kmsg "$d"/last_kmsg.[0-9]* "$d"/last_locale \
+          "$d"/command "$d"/log; do
+        [ -f "$f" ] && { echo "== $f ($(fsize "$f") bytes)"; tail -c 524288 "$f"; echo; }
       done
     done
     [ "$n" = 1 ]
@@ -429,18 +509,19 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
   # text files under the folders given (config, permission and feature files), each at most 512 KiB, names on NEVER
   # left out and listed
   text_files() {
+    # one find per folder (a grep and an ls per file made one tvconfig tree take 65 s): the readable ones at most
+    # 512 KiB, then the names of the bigger ones; names on NEVER are listed, never read
     for top in "$@"; do
       [ -d "$top" ] || continue
-      find "$top" -type f 2>/dev/null | sort | while read -r f; do
-        case "$f" in *.xml|*.conf|*.cfg|*.json|*.ini|*.txt|*.prop|*.rc|*.csv|*.tbl|*.idc|*.kl|*.kcm) ;; *) continue ;; esac
-        if echo "$f" | grep -qiE "$NEVER"; then echo "== $f (left out)"; continue; fi
-        s=$(fsize "$f")
-        case "$s" in ''|*[!0-9]*) continue ;; esac
-        if [ "${#s}" -gt 6 ] || [ "$s" -gt 524288 ]; then echo "== $f ($s bytes, left out)"; continue; fi
-        echo "== $f"
-        cat "$f"
-        echo
-      done
+      find "$top" -type f \( -name '*.xml' -o -name '*.conf' -o -name '*.cfg' -o -name '*.json' -o -name '*.ini' \
+          -o -name '*.txt' -o -name '*.prop' -o -name '*.rc' -o -name '*.csv' -o -name '*.tbl' -o -name '*.idc' \
+          -o -name '*.kl' -o -name '*.kcm' \) 2>/dev/null | sort >"$D/tf.list"
+      grep -iE "$NEVER" "$D/tf.list" | sed 's/^\(.*\)$/== \1 (left out)/'
+      find "$top" -type f -size +524288c 2>/dev/null | sort >"$D/tf.big"
+      grep -viE "$NEVER" "$D/tf.list" | grep -vxF -f "$D/tf.big" >"$D/tf.read"
+      grep -xF -f "$D/tf.list" "$D/tf.big" | sed 's/^\(.*\)$/== \1 (more than 512 KiB, left out)/'
+      while read -r f; do echo "== $f"; cat "$f"; echo; done <"$D/tf.read"
+      rm -f "$D/tf.list" "$D/tf.read" "$D/tf.big"
     done
   }
   dump_sys() {
@@ -496,26 +577,33 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
   C=$D/commands.txt; E=$D/errors.txt
   : >"$C"; : >"$E"
   dump_table >"$D/table.tmp" 2>>"$E"
+  start_s=$(date +%s 2>/dev/null); skipped=0
   while IFS= read -r line; do
     name=${line%%"|"*}; cmd=${line#*"|"}
     case "$name" in
       *[!a-z0-9_]*|'') printf 'table line skipped (bad name): %s\n' "$line" >>"$E"; continue ;;
     esac
     t0=$(date +%s 2>/dev/null)
+    if [ -n "$t0" ] && [ -n "$start_s" ] && [ $((t0 - start_s)) -ge "$BUDGET_S" ]; then
+      printf '%s skipped: the %s s of the whole table were used up | %s\n' "$name" "$BUDGET_S" "$cmd" >>"$E"
+      skipped=$((skipped + 1)); continue
+    fi
     case "$cmd" in
-      @env) dump_env >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @pstore) dump_pstore >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @by_name) dump_by_name >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @super_head) dump_super_head >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @live) dump_live >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @update_engine) dump_update_engine >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @recovery) dump_recovery >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @slot_hashes) dump_slot_hashes >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @sys) dump_sys >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @settings_app) dump_settings_app >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @configs\ *) text_files ${cmd#@configs } >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @tvconfig) dump_tvconfig >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
-      @xgimiconfig) dump_xgimiconfig >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
+      @env) bounded "$FN_S" "$D/$name.tmp" dump_env; rc=$? ;;
+      @pstore) bounded "$FN_S" "$D/$name.tmp" dump_pstore; rc=$? ;;
+      @lumen_left) bounded "$FN_S" "$D/$name.tmp" dump_lumen_left; rc=$? ;;
+      @misc) bounded "$FN_S" "$D/$name.tmp" dump_misc; rc=$? ;;
+      @by_name) bounded "$FN_S" "$D/$name.tmp" dump_by_name; rc=$? ;;
+      @super_head) bounded "$FN_S" "$D/$name.tmp" dump_super_head; rc=$? ;;
+      @live) bounded "$FN_S" "$D/$name.tmp" dump_live; rc=$? ;;
+      @update_engine) bounded "$FN_S" "$D/$name.tmp" dump_update_engine; rc=$? ;;
+      @recovery) bounded "$FN_S" "$D/$name.tmp" dump_recovery; rc=$? ;;
+      @slot_hashes) bounded "$FN_S" "$D/$name.tmp" dump_slot_hashes; rc=$? ;;
+      @sys) bounded "$FN_S" "$D/$name.tmp" dump_sys; rc=$? ;;
+      @settings_app) bounded "$FN_S" "$D/$name.tmp" dump_settings_app; rc=$? ;;
+      @configs\ *) bounded "$FN_S" "$D/$name.tmp" text_files ${cmd#@configs }; rc=$? ;;
+      @tvconfig) bounded "$FN_S" "$D/$name.tmp" dump_tvconfig; rc=$? ;;
+      @xgimiconfig) bounded "$FN_S" "$D/$name.tmp" dump_xgimiconfig; rc=$? ;;
       @*) printf 'unknown table function\n' >"$D/$name.tmp"; rc=2 ;;
       *) $T sh -c "$cmd" >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
     esac
@@ -528,16 +616,17 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
     why=
     case "$rc" in
       0) [ "${b:-0}" = 0 ] && why="no output" ;;
-      124) why="ran out of time (120 s)" ;;
+      124) why="ran out of time" ;;
       126|127) why="tool not found or not runnable" ;;
       *) why="exit code $rc" ;;
     esac
     [ -n "$why" ] && { printf '%s rc=%s: %s | %s\n' "$name" "$rc" "$why" "$cmd"; tail -n 4 "$D/$name.txt" 2>/dev/null | cut -c1-300 | sed 's/^/    /'; } >>"$E"
   done <"$D/table.tmp"
-  rm -f "$D/table.tmp"
+  rm -f "$D/table.tmp" "$D"/tf.list "$D"/tf.read "$D"/tf.big
   chmod 666 "$C" "$E" 2>/dev/null
   kv dump_cmds "$(grep -c ' rc=' "$C" 2>/dev/null)"
   kv dump_failed "$(grep -c '^[a-z0-9_]* rc=[0-9]*: ' "$E" 2>/dev/null)"
+  kv dump_skipped "$skipped"
   kv dump_files "$(ls "$D" | wc -l | tr -d ' ')"
   done_
   ;;

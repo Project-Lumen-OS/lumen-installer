@@ -226,12 +226,9 @@ public class MainActivity extends Activity {
         Snap s = Snap.I;
         Engine e = WorkService.engine(this);
         if (s.det == null) s.det = e.detect();
-        // the signed catalog: asked for once per start of the app (it lists the models that have a build, and their
-        // builds); the last verified copy is used until it arrives
-        if (!s.catalogTried && !s.busy && s.gate.held() == null) {
-            s.catalogTried = true;
-            act(Task.CATALOG);
-        }
+        // the signed catalog: asked for every time the screen comes back (it lists the models that have a build, and
+        // their builds, so a newer build is offered at once); the last verified copy is used until it arrives
+        if (!s.busy && s.gate.held() == null) act(Task.CATALOG);
         s.channel = e.channel();
         seenSeq = -1;
         render();
@@ -358,9 +355,9 @@ public class MainActivity extends Activity {
         else if (d != null && d.appUpdate != null) key = "appupdate";
         else if (d == null || !d.ok()) key = "refused";
         else if (s.armed) key = "armed";
-        else if (s.trial == TrialState.OURS) key = "ours";
+        else if (s.trial == TrialState.OURS) key = s.newer != null && !s.offline ? "ours:newer" : "ours";
         else if (s.trial == TrialState.OTHER) key = "other";
-        else if (s.prepared && s.canStart) key = "ready";
+        else if (s.prepared && s.canStart) key = !s.stale ? "ready" : s.offline ? "ready:offline" : "newer";
         else key = s.steps[0] == StepStatus.WAITING ? "idle" : "continue";
         renderOptions(s, key);
         // a firmware new to the base and no report from this projector yet: the report button leads (Sparks card)
@@ -402,14 +399,25 @@ public class MainActivity extends Activity {
             else first = add(R.string.btn_continue, v -> act(Task.PREPARE));
             if (dump != null) first = dump;
             else addDumpButtons(d);
+        } else if (key.equals("newer")) {
+            // the catalog has a newer build than the prepared image: the newest is prepared (the old file goes), the
+            // old one is not offered while the catalog can be read
+            first = add(R.string.btn_replace, v -> act(Task.PREPARE));
+            add(R.string.btn_later, v -> finish());
         } else if (key.startsWith("ready")) {
+            // offline with a newer build in the kept catalog: the newest first, the prepared one may still start
+            if (key.equals("ready:offline")) first = add(R.string.btn_replace, v -> act(Task.PREPARE));
             String keep = getString(s.handover == 1 ? R.string.confirm_keep_yes : R.string.confirm_keep_no);
             String space = s.need.isEmpty() ? "" : " " + getString(R.string.confirm_space, Engine.gb(Engine.parseLongSafe(s.need)),
                     Engine.gb(Engine.parseLongSafe(s.free)));
             // the catalog says the install from the trial is not open for this build and stock: said before the start
-            String only = s.trialOnly ? " " + getString(R.string.confirm_trial_only, d.name) : "";
-            first = add(R.string.btn_start, v -> confirm(R.string.confirm_start_title,
+            String only = !s.trialOnly ? ""
+                    : s.closed == Engine.Closed.STOCK ? " " + getString(R.string.confirm_trial_only_stock, d.name, d.stock)
+                    : s.closed == Engine.Closed.LEFTOVERS ? " " + getString(R.string.confirm_trial_only_leftovers, d.name)
+                    : " " + getString(R.string.confirm_trial_only, d.name);
+            Button start = add(R.string.btn_start, v -> confirm(R.string.confirm_start_title,
                     getString(R.string.confirm_start_body) + " " + keep + space + only, R.string.btn_start, () -> act(Task.START)));
+            if (first == null) first = start;
             add(R.string.btn_later, v -> finish());
         } else if (key.startsWith("armed")) {
             first = add(R.string.btn_restart, v -> act(Task.RESTART));
@@ -418,7 +426,8 @@ public class MainActivity extends Activity {
             // a newer image (stick folder / release) replaces the old trial in one go: remove, prepare, start
             first = add(R.string.btn_replace, v -> confirm(R.string.confirm_start_title, getString(R.string.confirm_replace_body),
                     R.string.btn_replace, () -> act(Task.REPLACE)));
-            add(R.string.btn_again, v -> act(Task.AGAIN));
+            // the installed one again only while nothing newer is known (or the catalog cannot be read now)
+            if (!key.contains(":newer")) add(R.string.btn_again, v -> act(Task.AGAIN));
             add(R.string.btn_remove, v -> confirm(R.string.confirm_remove_title, getString(R.string.confirm_remove_body),
                     R.string.btn_remove, () -> act(Task.REMOVE)));
         } else if (key.startsWith("other")) {

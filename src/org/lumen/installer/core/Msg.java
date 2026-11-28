@@ -36,10 +36,12 @@ public enum Msg {
     // space: what the projector's memory must hold (need, free, trial system, trial data, reserve, download, margin)
     NO_SPACE(2), SPACE_PLAN(7),
     // download / verify / prepare
-    DOWNLOAD_INTERRUPTED(1), DOWNLOADED(1), SHA_MISMATCH(0), VERIFIED(0), HANDOVER_YES(0), HANDOVER_NO(1),
+    DOWNLOAD_INTERRUPTED(1), DOWNLOADED(1), SHA_MISMATCH(0), VERIFIED(0), HANDOVER_YES(0), HANDOVER_NO(1), HANDOVER_NO_STOCK(3), HANDOVER_NO_LEFTOVERS(2),
     PREPARED(0), PREPARE_FAILED(1),
     // start / trial management
-    TRIAL_ONLY(1), NOT_READY(0), START_FAILED(1), STARTED(0), REMOVED(0), REMOVE_FAILED(1), REBOOTING(0),
+    // the catalog has a newer build than the prepared image or the installed Lumen OS Live / names another one now
+    NEWER_BUILD(1), BUILD_CHANGED(1),
+    TRIAL_ONLY(1), TRIAL_ONLY_STOCK(3), TRIAL_ONLY_LEFTOVERS(2), NOT_READY(0), START_FAILED(1), STARTED(0), REMOVED(0), REMOVE_FAILED(1), REBOOTING(0),
     REBOOT_FAILED(0), STOPPED(0), ERROR(1);
 
     public final int args;

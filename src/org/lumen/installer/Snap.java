@@ -39,13 +39,17 @@ final class Snap {
     final List<String> log = new ArrayList<>();
     /** set by the worker after a task: what the buttons offer next */
     volatile boolean prepared, armed, canStart, trialOnly;
+    /** why the install from the trial is closed (null: open), set with trialOnly */
+    volatile Engine.Closed closed;
     volatile TrialState trial = TrialState.NONE;
     volatile Engine.Detection det;
     volatile String need = "", free = "";
     /** Version: Stable or Beta (a model with a stable and a beta build) */
     volatile ReleaseChannel channel = ReleaseChannel.STABLE;
-    /** the catalog was asked for once since the app started */
-    volatile boolean catalogTried;
+    /** after each task: the prepared image is not the catalog's build (never started while the catalog can be read),
+     *  the catalog's newer build (null: none), the catalog could not be downloaded (offline, a kept one in use) */
+    volatile boolean stale, offline;
+    volatile String newer;
     /** does the build install itself from the trial on this stock version: 1 yes, 0 no, -1 not checked yet */
     volatile int handover = -1;
     /** an installed Lumen OS: the catalog's app update went in, the package of that app (its update screen opens) */

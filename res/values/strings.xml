@@ -40,8 +40,8 @@
 
     <string name="confirm_start_title">Start Lumen OS Live?</string>
     <string name="confirm_start_body">Lumen OS Live is saved as files in the memory of the projector. The XGIMI system is not changed. After the restart Lumen OS starts once. The restart after that goes back to the XGIMI system.</string>
-    <string name="confirm_keep_yes">To keep Lumen OS, choose Install inside Lumen OS Live.</string>
-    <string name="confirm_keep_no">This version of Lumen OS can run only as Lumen OS Live on this projector for now. It cannot install itself from Lumen OS Live yet.</string>
+    <string name="confirm_keep_yes">To keep Lumen OS, choose Install Lumen OS permanently in Lumen OS Live.</string>
+    <string name="confirm_keep_no">On this projector this build starts only as Lumen OS Live for now. The permanent install comes with a later build. This app offers it here when it is out.</string>
     <string name="confirm_remove_title">Remove Lumen OS Live?</string>
     <string name="confirm_remove_body">The Lumen OS Live files are deleted and the space is free again. The XGIMI system is not changed.</string>
 
@@ -62,7 +62,7 @@
     <string name="msg_trial_installed">Lumen OS Live %1$s is ready on this projector. To try a newer build, press Prepare the new Lumen OS Live.</string>
     <string name="msg_trial_installed_other">Another temporary system is on this projector. Please remove it first.</string>
     <string name="msg_check_ok_leftovers">All good. About %1$s GB of free space is needed and it is there. An earlier XGIMI update left about %2$s MB of its working files in the projector\'s memory. The install normally clears them by itself, nothing to do.</string>
-    <string name="msg_check_ok_leftovers_kept">All good. About %1$s GB of free space is needed and it is there. An earlier XGIMI update left about %2$s MB of its working files in the projector\'s memory. This version of Lumen OS does not clear them, so it cannot install itself from Lumen OS Live on this projector. Lumen OS Live works. As soon as a build clears them, this app offers the install here.</string>
+    <string name="msg_check_ok_leftovers_kept">All good. About %1$s GB of free space is needed and it is there. You can start Lumen OS Live here. The permanent install is not possible on this projector yet. An earlier XGIMI update left about %2$s MB of its working files in the projector\'s memory, and this build does not clear them. When a build that clears them comes out, this app offers the install here.</string>
     <string name="msg_leftovers_stick">An earlier XGIMI update left about %1$s MB of its working files in the projector\'s memory, and something about them is unusual, so Lumen OS will not clear them. Restore the XGIMI system with the recovery USB stick first, then come back here right away. How to make the stick is in the guide on the project page.</string>
     <string name="msg_check_ok">All good. About %1$s GB of free space is needed and it is there.</string>
     <string name="msg_net_failed">Lumen OS could not be reached online (%1$s).</string>
@@ -76,11 +76,17 @@
     <string name="msg_downloaded">Downloaded, %1$s MB.</string>
     <string name="msg_sha_mismatch">The download did not pass the safety check. It was deleted. Press Continue to download it again.</string>
     <string name="msg_verified">The safety check passed.</string>
-    <string name="msg_handover_yes">This version can install itself from Lumen OS Live. Choose Install inside Lumen OS Live.</string>
-    <string name="msg_handover_no">Lumen OS %1$s cannot install itself from Lumen OS Live yet. Lumen OS Live lets you see Lumen OS. As soon as a build can install, this app offers it here.</string>
+    <string name="msg_handover_yes">Installing takes two steps. 1. Start Lumen OS Live here. 2. In Lumen OS Live choose Install Lumen OS permanently.</string>
+    <string name="msg_handover_no">Start Lumen OS Live here to use Lumen OS %1$s. This build cannot install Lumen OS permanently on this projector yet. When a build that can comes out, this app offers it here.</string>
+    <string name="msg_handover_no_stock">Start Lumen OS Live here to use Lumen OS %1$s. The permanent install does not work on XGIMI firmware %2$s. It works on firmware %3$s.</string>
+    <string name="msg_handover_no_leftovers">Start Lumen OS Live here to use Lumen OS %1$s. The permanent install is not possible on this projector yet. An earlier XGIMI update left about %2$s MB of its working files in the projector\'s memory, and this build does not clear them. When a build that clears them comes out, this app offers the install here.</string>
     <string name="msg_prepared">Lumen OS Live is prepared.</string>
     <string name="msg_prepare_failed">Preparing stopped (%1$s).</string>
     <string name="msg_trial_only">The %1$s can run Lumen OS Live now. Installing permanently is not open on this model yet. Lumen OS tells you so inside Lumen OS Live.</string>
+    <string name="msg_trial_only_stock">The %1$s can run Lumen OS Live now. Installing permanently is not open on XGIMI firmware %2$s. It is open on firmware %3$s.</string>
+    <string name="msg_trial_only_leftovers">The %1$s can run Lumen OS Live now. Installing permanently is open on this model, but not on this projector yet. An earlier XGIMI update left about %2$s MB of its working files in the projector\'s memory, and this build does not clear them. As soon as a build clears them, this app offers the install.</string>
+    <string name="msg_newer_build">A newer Lumen OS is out: %1$s. Press Prepare the new Lumen OS Live to get it.</string>
+    <string name="msg_build_changed">Lumen OS %1$s is now the version for this projector. Press Prepare the new Lumen OS Live to get it.</string>
     <string name="msg_not_ready">Please do the steps before this one first.</string>
     <string name="msg_start_failed">Lumen OS Live was not set up (%1$s). Nothing is left behind. The next restart is the XGIMI system.</string>
     <string name="msg_started">Lumen OS Live is ready. Restart the projector and Lumen OS starts once.</string>
@@ -92,6 +98,8 @@
     <string name="msg_error">Something went wrong (%1$s).</string>
 
     <string name="confirm_trial_only">On the %1$s this is Lumen OS Live only. Installing permanently is not open on this model yet.</string>
+    <string name="confirm_trial_only_stock">On the %1$s with XGIMI firmware %2$s this is Lumen OS Live only.</string>
+    <string name="confirm_trial_only_leftovers">On this %1$s this is Lumen OS Live only for now. An earlier XGIMI update left working files that this build does not clear.</string>
     <string name="confirm_space">Space needed in the memory of the projector: %1$s GB. Free: %2$s GB.</string>
 
     <!-- About (the round "i") -->

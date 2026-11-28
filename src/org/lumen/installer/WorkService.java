@@ -128,13 +128,14 @@ public class WorkService extends Service {
             if (t == Task.CATALOG) {
                 e.refreshCatalog();
                 Snap.I.det = e.detect();
+                e.staleNote();
             } else if (t == Task.PREPARE) {
                 Snap.I.resetSteps();
                 Snap.I.prepared = e.prepareAll();
-                if (Snap.I.prepared && e.trialOnly()) Snap.I.message(Msg.TRIAL_ONLY, new String[] { e.det.name });
+                if (Snap.I.prepared && e.trialOnly()) Snap.I.message(e.trialOnlyMsg(), e.trialOnlyArgs());
             } else if (t == Task.START) {
-                Snap.I.armed = e.prepareAll() && e.start();
-                Snap.I.prepared = false;
+                Snap.I.armed = e.startNewest();
+                Snap.I.prepared = !Snap.I.armed && e.prepared();
             } else if (t == Task.REPLACE) {
                 Snap.I.resetSteps();
                 Snap.I.armed = e.removeTrial() && e.prepareAll() && e.start();
@@ -154,8 +155,12 @@ public class WorkService extends Service {
                 Snap.I.appPkg = e.updatedPkg;
             }
             Snap.I.trial = e.trial;
+            Snap.I.stale = e.imageStale();
+            Snap.I.newer = e.newerBuild();
+            Snap.I.offline = e.catalogOffline;
             Snap.I.canStart = e.canStart();
             Snap.I.trialOnly = e.trialOnly();
+            Snap.I.closed = e.closed();
             Snap.I.need = e.state("need.bytes");
             Snap.I.free = e.state("free.bytes");
             Snap.I.channel = e.channel();
