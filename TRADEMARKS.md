@@ -2,7 +2,7 @@
 
 ## English
 
-"Lumen OS", "Lumen OS Live", "Lumen Premium" and the Lumen logo are the names and the logo of the project of
+"Lumen OS", "Lumen OS Live" and the Lumen logo are the names and the logo of the project of
 Kamal Muradov (https://lumen-os.net). The code licence (LICENSE) gives no right to use them.
 
 You may:
@@ -27,7 +27,7 @@ connected with them.
 
 ## Русский
 
-«Lumen OS», «Lumen OS Live», «Lumen Premium» и логотип Lumen это названия и логотип проекта Kamal Muradov
+«Lumen OS», «Lumen OS Live» и логотип Lumen это названия и логотип проекта Kamal Muradov
 (https://lumen-os.net). Лицензия на код (LICENSE) не даёт права их использовать.
 
 Можно:
