@@ -335,8 +335,12 @@ public final class Engine {
         if (d.code.isEmpty()) d.code = Props.get(p, "ro.xgimi.modelname");
         d.board = Props.get(p, "ro.boot.hardware");
         d.stock = Props.get(p, "ro.vendor.build.version.incremental");
-        d.facts = XgimiFacts.read(k -> Props.get(p, k), host::file, host.kernel(), host::dlpImageVersion);
         Catalog cat = currentCatalog();
+        // the published DLP controller is model data: the row of the unit's model code in the signed catalog
+        d.facts = XgimiFacts.read(k -> Props.get(p, k), host::file, host.kernel(), host::dlpImageVersion, code -> {
+            Catalog.Entry e = cat == null ? null : cat.find(code);
+            return e == null ? "" : e.dlpController;
+        });
         d.catalogSerial = cat == null ? 0 : cat.serial;
         d.model = cat == null ? null : cat.find(d.code);
         // the builds this stock version can take: a stable one and the newest beta, each only when it lists the version

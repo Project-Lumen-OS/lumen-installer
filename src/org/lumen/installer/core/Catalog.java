@@ -27,6 +27,8 @@ import java.util.regex.Pattern;
  *          "image": URL, "size": N, "sha256": HEX, "sums": URL of SHA256SUMS (+ .sig), "stock": ["v1.2.3"],
  *          "install": bool, "clears_leftovers": bool}               install = installs for good from the trial,
  *          clears_leftovers = its in-trial install clears what a finished XGIMI update left in the projector's memory
+ *   ENTRY may carry "dlp_controller": NAME (1.0.14): the DLP controller a published fact of the model names (the card
+ *   Firmware versions shows it, the unit cannot name its part); absent = only the maker the unit's config proves
  *   ENTRY may carry "app_updates": [APP] (1.0.6): an app of an installed Lumen OS that this app updates, for the Lumen OS
  *   versions it lists (their own update app refuses every install, so a newer Lumen OS cannot come over the internet)
  *   APP   {"package": "a.b", "version_code": N, "apk": URL, "size": N, "sha256": HEX, "signer": HEX of the signing
@@ -95,11 +97,20 @@ public final class Catalog {
         public final List<X509Certificate> certs;
         public final List<Build> builds;
         public final List<AppUpdate> apps;
+        /** the DLP controller a published fact of this model names (TI DLPC8455), "" when the row names none */
+        public final String dlpController;
 
         Entry(String code, String name, String board, String product, boolean configCheck, List<Stock> stock,
               Map<String, Map<String, String>> refused, List<X509Certificate> certs, List<Build> builds, List<AppUpdate> apps) {
+            this(code, name, board, product, configCheck, stock, refused, certs, builds, apps, "");
+        }
+
+        Entry(String code, String name, String board, String product, boolean configCheck, List<Stock> stock,
+              Map<String, Map<String, String>> refused, List<X509Certificate> certs, List<Build> builds, List<AppUpdate> apps,
+              String dlpController) {
             this.code = code; this.name = name; this.board = board; this.product = product; this.configCheck = configCheck;
             this.stock = stock; this.refused = refused; this.certs = certs; this.builds = builds; this.apps = apps;
+            this.dlpController = dlpController;
         }
 
         /** the app update for this running Lumen OS version, null = none */
@@ -267,6 +278,7 @@ public final class Catalog {
         String name = match(m, "name", NAME);
         String board = match(m, "board", BOARD);
         String product = m.get("product") == null ? null : match(m, "product", WORD);
+        String dlp = m.get("dlp_controller") == null ? "" : match(m, "dlp_controller", NAME);
         boolean configCheck = bool(m, "config_check");
         List<Stock> stock = new ArrayList<>();
         List<String> versions = new ArrayList<>();
@@ -311,7 +323,7 @@ public final class Catalog {
             for (Object a : Json.arr(m.get("app_updates"), code + " app_updates")) apps.add(app(Json.obj(a, code + " app update"), code, local));
         }
         return new Entry(code, name, board, product, configCheck, Collections.unmodifiableList(stock),
-                Collections.unmodifiableMap(refused), certs, Collections.unmodifiableList(builds), Collections.unmodifiableList(apps));
+                Collections.unmodifiableMap(refused), certs, Collections.unmodifiableList(builds), Collections.unmodifiableList(apps), dlp);
     }
 
     private static AppUpdate app(Map<String, Object> m, String code, boolean local) {

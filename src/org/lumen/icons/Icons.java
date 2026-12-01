@@ -95,7 +95,7 @@ public final class Icons {
         Object running = v.getTag(R.drawable.lumen_ic_progress);
         if (s == IconStatus.RUNNING && running == null) {
             ObjectAnimator a = ObjectAnimator.ofFloat(v, View.ROTATION, 0f, 360f);
-            a.setDuration(1000);
+            a.setDuration(1000);   // theme: Motion.MS1000, one turn a second (no lumen-ui here: PublicModuleTest)
             a.setRepeatCount(ValueAnimator.INFINITE);
             a.setInterpolator(new LinearInterpolator());
             a.start();

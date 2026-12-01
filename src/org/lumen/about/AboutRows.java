@@ -61,7 +61,7 @@ public final class AboutRows {
         return rows;
     }
 
-    /** a chip or device with its firmware (TI DLPC8445, firmware 9.4.128), the name alone when the firmware is unknown */
+    /** a chip or device with its firmware (TI DLPC8455, firmware 9.4.128), the name alone when the firmware is unknown */
     private static String part(Function<RowText, String> texts, String name, String firmware) {
         return firmware.isEmpty() ? name : String.format(texts.apply(RowText.PART_FIRMWARE), name, firmware);
     }

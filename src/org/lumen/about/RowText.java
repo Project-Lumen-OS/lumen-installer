@@ -19,7 +19,7 @@ public enum RowText {
     GMUI,
     /** the MediaTek platform release */
     PLATFORM,
-    /** the DLP controller row (TI DLPC8445) */
+    /** the DLP controller row (TI DLPC8455, or its maker alone) */
     DLP,
     FPGA,
     REMOTE,
