@@ -17,7 +17,11 @@ way to install it. The XGIMI Play 6 is the one exception: it still installs with
 | Projector | Model code | What Lumen OS Live offers |
 |---|---|---|
 | XGIMI Z9X | G0082 | Lumen OS Live, Install Lumen OS permanently |
+| XGIMI Z9X Flagship | G0118 | Lumen OS Live, Install Lumen OS permanently |
 | XGIMI Z9X HB | G0130, G0148 | Lumen OS Live, Install Lumen OS permanently |
+| XGIMI TITAN Noir | H0061 | Lumen OS Live, Install Lumen OS permanently |
+| XGIMI TITAN Noir Max | H0063 | Lumen OS Live, Install Lumen OS permanently |
+| XGIMI TITAN Noir Pro | H0062 | Lumen OS Live, Install Lumen OS permanently |
 | XGIMI X50 Ultra | G0111 | Lumen OS Live, Install Lumen OS permanently |
 | XGIMI X50 Ultra Max | G0100 | Lumen OS Live, Install Lumen OS permanently |
 | XGIMI Play 6 | G0058 | With a computer, not with Lumen OS Live |
@@ -34,14 +38,12 @@ way to install it. The XGIMI Play 6 is the one exception: it still installs with
 | XGIMI RS 20 Ultra | G0067 | Lumen OS Live only |
 | XGIMI RS 20 Ultra Master | G0078 | Lumen OS Live only |
 | XGIMI RS30 Pro | G0125 | Lumen OS Live only |
+| XGIMI RS30 Pro Flagship | G0171 | Lumen OS Live only |
 | XGIMI RS30 Pro Max | G0124 | Lumen OS Live only |
 | XGIMI RS30 Ultra | G0114 | Lumen OS Live only |
 | XGIMI RS30 Ultra Highlight | G0170 | Lumen OS Live only |
 | XGIMI RS30 Ultra Max | G0115 | Lumen OS Live only |
 | XGIMI RS30 Ultra Max Flagship | G0155 | Lumen OS Live only |
-| XGIMI TITAN Noir | H0061 | Lumen OS Live only |
-| XGIMI TITAN Noir Max | H0063 | Lumen OS Live only |
-| XGIMI TITAN Noir Pro | H0062 | Lumen OS Live only |
 <!-- models:end -->
 
 ## Install the app

@@ -17,7 +17,11 @@ Lumen OS всегда скачивается через интернет сам�
 | Проектор | Код модели | Что предлагает Lumen OS Live |
 |---|---|---|
 | XGIMI Z9X | G0082 | Lumen OS Live, Установить Lumen OS насовсем |
+| XGIMI Z9X Flagship | G0118 | Lumen OS Live, Установить Lumen OS насовсем |
 | XGIMI Z9X HB | G0130, G0148 | Lumen OS Live, Установить Lumen OS насовсем |
+| XGIMI TITAN Noir | H0061 | Lumen OS Live, Установить Lumen OS насовсем |
+| XGIMI TITAN Noir Max | H0063 | Lumen OS Live, Установить Lumen OS насовсем |
+| XGIMI TITAN Noir Pro | H0062 | Lumen OS Live, Установить Lumen OS насовсем |
 | XGIMI X50 Ultra | G0111 | Lumen OS Live, Установить Lumen OS насовсем |
 | XGIMI X50 Ultra Max | G0100 | Lumen OS Live, Установить Lumen OS насовсем |
 | XGIMI Play 6 | G0058 | С компьютера, не через Lumen OS Live |
@@ -34,14 +38,12 @@ Lumen OS всегда скачивается через интернет сам�
 | XGIMI RS 20 Ultra | G0067 | только Lumen OS Live |
 | XGIMI RS 20 Ultra Master | G0078 | только Lumen OS Live |
 | XGIMI RS30 Pro | G0125 | только Lumen OS Live |
+| XGIMI RS30 Pro Flagship | G0171 | только Lumen OS Live |
 | XGIMI RS30 Pro Max | G0124 | только Lumen OS Live |
 | XGIMI RS30 Ultra | G0114 | только Lumen OS Live |
 | XGIMI RS30 Ultra Highlight | G0170 | только Lumen OS Live |
 | XGIMI RS30 Ultra Max | G0115 | только Lumen OS Live |
 | XGIMI RS30 Ultra Max Flagship | G0155 | только Lumen OS Live |
-| XGIMI TITAN Noir | H0061 | только Lumen OS Live |
-| XGIMI TITAN Noir Max | H0063 | только Lumen OS Live |
-| XGIMI TITAN Noir Pro | H0062 | только Lumen OS Live |
 <!-- models:end -->
 
 ## Как поставить приложение
