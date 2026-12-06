@@ -25,8 +25,8 @@ public enum Msg {
     CATALOG_MISSING(0), CATALOG_BAD_SIG(0), CATALOG_BAD(1), CATALOG_OLD(2), CATALOG_NOTE(1), CATALOG_LOADING(0), CATALOG_OFFLINE(1),
     // root side: the stock firmware is this model code's own (one firmware may serve several model codes)
     PRODUCT_MISMATCH(3), MODEL_CONFIG_MISSING(1),
-    // root side
-    ROOT_UNAVAILABLE(0), ROOT_TIMEOUT(0), ROOT_FAILED(1), NO_TRIAL_TOOL(0), OTA_PENDING(0), TRIAL_INSTALLED(1),
+    // root side (ROOT_DEBUG_UNAVAILABLE: the stock debugging over the network did not answer, Catalog root adb)
+    ROOT_UNAVAILABLE(0), ROOT_DEBUG_UNAVAILABLE(0), ROOT_TIMEOUT(0), ROOT_FAILED(1), NO_TRIAL_TOOL(0), OTA_PENDING(0), TRIAL_INSTALLED(1),
     TRIAL_INSTALLED_OTHER(0), CHECK_OK(1),
     // what a finished XGIMI update left (StockUpdate): cleared by this build's install / this build does not clear
     // them (the trial only) / unusual, the XGIMI recovery stick first (MB)

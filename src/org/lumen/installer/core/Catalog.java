@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * The signed catalog of Lumen OS builds (catalog-v2.json + .sig), the only place that knows models. It is made
+ * The signed catalog of Lumen OS builds (catalog-v3.json + .sig), the only place that knows models. It is made
  * from the published releases (tools/devices/installer_catalog.py): a model is in it only when a build for it is
  * published. The app reads the projector's model code, finds its entry and follows it: name, board, stock versions,
  * the certificates that sign its releases, and its builds (newest stable, newest beta). No entry: no build yet.
@@ -33,6 +33,24 @@ import java.util.regex.Pattern;
  *   versions it lists (their own update app refuses every install, so a newer Lumen OS cannot come over the internet)
  *   APP   {"package": "a.b", "version_code": N, "apk": URL, "size": N, "sha256": HEX, "signer": HEX of the signing
  *          certificate, "lumen": ["1.0.10-beta5"]}
+ * catalog-v3.json (1.0.15): the app knows no model and no maker; each ENTRY says how to recognise its projector and how
+ * to work with its stock system:
+ *   "match": [{"all": [RULE...]}...]   the projector is this model when ALL rules of ANY set hold on its properties;
+ *          RULE {"prop": P, "equals": V} or {"prop": P, "matches": REGEX}; every set names the model code in one
+ *          equals rule (that property is checked again by the root script before it writes)
+ *   "maker": NAME          the maker of the stock system, which the app's texts name
+ *   "stock_prop": P        the property of the stock firmware version (absent: ro.vendor.build.version.incremental)
+ *   "root": ROUTE          how the app runs its root script there: {"route": "service", "cmd_prop": P, "service": S,
+ *          "trigger_prop": P}: a stock init service that runs the command in cmd_prop as root (started with ctl.start,
+ *          else trigger_prop=1); {"route": "adb"}: the stock system's own debugging over the network, where it needs
+ *          no key and may run as root (AdbShell). Absent: no root route, nothing is written.
+ *   "product_prop": P      the property the row's "product" is checked against; "config_file": PATH the file a
+ *          row with config_check must find (absent: neither check)
+ *   "note": TEXT           shown with the model on the main screen (a first test build: what it cannot do yet)
+ * and the catalog may carry "makers": [{"maker": NAME, "model_props": [P...], "stock_prop": P, "root": ROUTE}]: a
+ * projector no row matches is named by its maker's model property ("not supported yet", and the stock system info gets
+ * its root route). catalog-v3.json also takes model codes of a capital letter and 3 to 11 capitals or digits
+ * and stock versions without the leading v (1.1.52.6): older apps never read that file.
  * Unknown keys are ignored; anything odd in a known key refuses the whole catalog.
  */
 public final class Catalog {
@@ -99,6 +117,19 @@ public final class Catalog {
         public final List<AppUpdate> apps;
         /** the DLP controller a published fact of this model names (TI DLPC8455), "" when the row names none */
         public final String dlpController;
+        /** catalog-v3.json: the rule sets that recognise this model, the maker of its stock system ("" none), the
+         *  property of its stock version, its root route (null: none), the properties and file of the product and
+         *  config checks (null: no check), the row's note by language (empty: none) */
+        public final List<RuleSet> match;
+        public final String maker, stockProp, productProp, configFile;
+        public final Route root;
+        public final Map<String, String> note;
+
+        /** the rule set that holds on these properties, null: this model is not the projector */
+        public RuleSet matching(Map<String, String> props) {
+            for (RuleSet r : match) if (r.holds(props)) return r;
+            return null;
+        }
 
         Entry(String code, String name, String board, String product, boolean configCheck, List<Stock> stock,
               Map<String, Map<String, String>> refused, List<X509Certificate> certs, List<Build> builds, List<AppUpdate> apps) {
@@ -108,9 +139,18 @@ public final class Catalog {
         Entry(String code, String name, String board, String product, boolean configCheck, List<Stock> stock,
               Map<String, Map<String, String>> refused, List<X509Certificate> certs, List<Build> builds, List<AppUpdate> apps,
               String dlpController) {
+            this(code, name, board, product, configCheck, stock, refused, certs, builds, apps, dlpController, Collections.emptyList(),
+                    "", STOCK_PROP, null, null, null, Collections.emptyMap());
+        }
+
+        Entry(String code, String name, String board, String product, boolean configCheck, List<Stock> stock,
+              Map<String, Map<String, String>> refused, List<X509Certificate> certs, List<Build> builds, List<AppUpdate> apps,
+              String dlpController, List<RuleSet> match, String maker, String stockProp, Route root, String productProp,
+              String configFile, Map<String, String> note) {
             this.code = code; this.name = name; this.board = board; this.product = product; this.configCheck = configCheck;
             this.stock = stock; this.refused = refused; this.certs = certs; this.builds = builds; this.apps = apps;
-            this.dlpController = dlpController;
+            this.dlpController = dlpController; this.match = match; this.maker = maker; this.stockProp = stockProp;
+            this.root = root; this.productProp = productProp; this.configFile = configFile; this.note = note;
         }
 
         /** the app update for this running Lumen OS version, null = none */
@@ -143,12 +183,14 @@ public final class Catalog {
     public final long serial;
     public final String releases, guide;
     public final List<Entry> models;
+    public final List<Maker> makers;
     /** our report server's addresses for the stock system info, tried in order (a direct one before Cloudflare), the
      *  place of ro.lumen.report.url on the XGIMI system; empty: the app's default */
     public final List<String> reports;
 
-    private Catalog(long serial, String releases, String guide, List<Entry> models, List<String> reports) {
+    private Catalog(long serial, String releases, String guide, List<Entry> models, List<String> reports, List<Maker> makers) {
         this.serial = serial; this.releases = releases; this.guide = guide; this.models = models; this.reports = reports;
+        this.makers = makers;
     }
 
     /** The entry of this model code, or null (no build for it yet). */
@@ -158,16 +200,83 @@ public final class Catalog {
         return null;
     }
 
+    /** The entry whose match rules hold on these properties (getprop of the projector), or null: not supported yet. */
+    public Entry match(Map<String, String> props) {
+        for (Entry e : models) if (e.matching(props) != null) return e;
+        return null;
+    }
+
+    /** The maker whose model property the projector sets (a projector no entry matches), or null. */
+    public Maker maker(Map<String, String> props) {
+        for (Maker m : makers) if (!m.code(props).isEmpty()) return m;
+        return null;
+    }
+
+    /** the property of the stock version when a row names none (Android's own) and the root routes this app knows */
+    public static final String STOCK_PROP = "ro.vendor.build.version.incremental", ROUTE_SERVICE = "service", ROUTE_ADB = "adb";
+
+    /** One match rule: a property equal to a value, or matching a regular expression. */
+    public static final class Rule {
+        public final String prop, equals;
+        public final Pattern matches;
+        Rule(String prop, String equals, Pattern matches) { this.prop = prop; this.equals = equals; this.matches = matches; }
+        boolean holds(Map<String, String> props) {
+            String v = Props.get(props, prop);
+            return equals != null ? equals.equals(v) : !v.isEmpty() && matches.matcher(v).matches();
+        }
+    }
+
+    /** Rules that all must hold; codeProp is the property of its rule that equals the model code. */
+    public static final class RuleSet {
+        public final List<Rule> all;
+        public final String codeProp;
+        RuleSet(List<Rule> all, String codeProp) { this.all = all; this.codeProp = codeProp; }
+        boolean holds(Map<String, String> props) {
+            for (Rule r : all) if (!r.holds(props)) return false;
+            return true;
+        }
+    }
+
+    /** How the app runs its root script on a stock system (see the class comment). */
+    public static final class Route {
+        public final String route, cmdProp, service, triggerProp;
+        Route(String route, String cmdProp, String service, String triggerProp) {
+            this.route = route; this.cmdProp = cmdProp; this.service = service; this.triggerProp = triggerProp;
+        }
+    }
+
+    /** A maker of the "makers" list: its model properties, stock version property and root route. */
+    public static final class Maker {
+        public final String maker, stockProp;
+        public final List<String> modelProps;
+        public final Route root;
+        Maker(String maker, List<String> modelProps, String stockProp, Route root) {
+            this.maker = maker; this.modelProps = modelProps; this.stockProp = stockProp; this.root = root;
+        }
+        /** the model code the first of its model properties names, "" none */
+        public String code(Map<String, String> props) {
+            for (String p : modelProps) { String v = Props.get(props, p); if (!v.isEmpty()) return v; }
+            return "";
+        }
+    }
+
     /** the text in this language, else English */
     public static String text(Map<String, String> t, String lang) {
         String v = lang == null ? null : t.get(lang);
         return v != null ? v : t.get("en");
     }
 
-    /** an XGIMI model code: a capital letter and four digits (1.0.3 took a G only, see Engine.CATALOG_NAME) */
-    private static final Pattern CODE = Pattern.compile("[A-Z][0-9]{4}");
+    /** a model code: a capital letter and 3 to 11 capitals or digits (1.0.3 took a G and four digits
+     *  only, 1.0.4 to 1.0.14 any capital and four digits: catalog.json, catalog-v2.json, see Engine.CATALOG_NAME) */
+    private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9]{3,11}");
     private static final Pattern BOARD = Pattern.compile("[a-z0-9_]{1,32}");
-    private static final Pattern STOCK = Pattern.compile("[vV][0-9]{1,4}(\\.[0-9]{1,4}){1,4}");
+    /** a stock firmware version, with or without the v of XGIMI's (v1.2.64, 1.1.52.6) */
+    private static final Pattern STOCK = Pattern.compile("[vV]?[0-9]{1,4}(\\.[0-9]{1,4}){1,4}");
+    /** a system property name, a property value a rule compares, an init service name, a file path for the root script */
+    private static final Pattern PROP = Pattern.compile("[a-z][a-z0-9_]*(\\.[a-z0-9_]+){1,8}");
+    private static final Pattern VALUE = Pattern.compile("[A-Za-z0-9._:/+-]{1,91}");
+    private static final Pattern SERVICE = Pattern.compile("[a-z0-9_.-]{1,40}");
+    private static final Pattern FILE = Pattern.compile("/[A-Za-z0-9._/-]{1,200}");
     private static final Pattern NAME = Pattern.compile("[^\\p{Cntrl}<>]{1,80}");
     private static final Pattern WORD = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{64}");
@@ -208,7 +317,23 @@ public final class Catalog {
                     reports.add(u);
                 }
             }
-            return new Catalog(serial, releases, guide, Collections.unmodifiableList(out), Collections.unmodifiableList(reports));
+            List<Maker> makers = new ArrayList<>();
+            if (o.get("makers") != null) {
+                for (Object x : Json.arr(o.get("makers"), "makers")) {
+                    Map<String, Object> mk = Json.obj(x, "maker");
+                    String name = match(mk, "maker", NAME);
+                    List<String> props = new ArrayList<>();
+                    for (Object pr : Json.arr(mk.get("model_props"), name + " model_props")) {
+                        if (!(pr instanceof String) || !PROP.matcher((String) pr).matches()) throw new IllegalArgumentException(name + " model_props");
+                        props.add((String) pr);
+                    }
+                    if (props.isEmpty() || props.size() > 4) throw new IllegalArgumentException(name + " model_props");
+                    String sp = mk.get("stock_prop") == null ? STOCK_PROP : match(mk, "stock_prop", PROP);
+                    makers.add(new Maker(name, Collections.unmodifiableList(props), sp, route(mk.get("root"), name)));
+                }
+            }
+            return new Catalog(serial, releases, guide, Collections.unmodifiableList(out), Collections.unmodifiableList(reports),
+                    Collections.unmodifiableList(makers));
         } catch (IllegalArgumentException e) {
             throw new Bad(Msg.CATALOG_BAD, e.getMessage());
         }
@@ -322,8 +447,54 @@ public final class Catalog {
         if (m.get("app_updates") != null) {
             for (Object a : Json.arr(m.get("app_updates"), code + " app_updates")) apps.add(app(Json.obj(a, code + " app update"), code, local));
         }
+        List<RuleSet> sets = new ArrayList<>();
+        if (m.get("match") != null) {
+            for (Object x : Json.arr(m.get("match"), code + " match")) {
+                List<Rule> rules = new ArrayList<>();
+                String codeProp = null;
+                for (Object y : Json.arr(Json.obj(x, code + " match").get("all"), code + " match all")) {
+                    Map<String, Object> r = Json.obj(y, code + " rule");
+                    String prop = match(r, "prop", PROP);
+                    if ((r.get("equals") == null) == (r.get("matches") == null)) throw new IllegalArgumentException(code + " rule " + prop);
+                    if (r.get("equals") != null) {
+                        String v = match(r, "equals", VALUE);
+                        if (v.equals(code) && codeProp == null) codeProp = prop;
+                        rules.add(new Rule(prop, v, null));
+                    } else {
+                        String re = Json.str(r, "matches");
+                        try {
+                            if (re.isEmpty() || re.length() > 200) throw new IllegalArgumentException(code + " rule " + prop);
+                            rules.add(new Rule(prop, null, Pattern.compile(re)));
+                        } catch (java.util.regex.PatternSyntaxException e) {
+                            throw new IllegalArgumentException(code + " rule " + prop);
+                        }
+                    }
+                }
+                // the root script checks the model code again in that property before it writes
+                if (rules.isEmpty() || rules.size() > 8 || codeProp == null) throw new IllegalArgumentException(code + " match: no rule names the code");
+                sets.add(new RuleSet(Collections.unmodifiableList(rules), codeProp));
+            }
+        }
+        String maker = m.get("maker") == null ? "" : match(m, "maker", NAME);
+        String stockProp = m.get("stock_prop") == null ? STOCK_PROP : match(m, "stock_prop", PROP);
+        String productProp = m.get("product_prop") == null ? null : match(m, "product_prop", PROP);
+        String configFile = m.get("config_file") == null ? null : match(m, "config_file", FILE);
+        if (configFile != null && configFile.contains("..")) throw new IllegalArgumentException(code + " config_file");
+        Map<String, String> note = m.get("note") == null ? Collections.emptyMap() : text(m.get("note"), code + " note");
         return new Entry(code, name, board, product, configCheck, Collections.unmodifiableList(stock),
-                Collections.unmodifiableMap(refused), certs, Collections.unmodifiableList(builds), Collections.unmodifiableList(apps), dlp);
+                Collections.unmodifiableMap(refused), certs, Collections.unmodifiableList(builds), Collections.unmodifiableList(apps), dlp,
+                Collections.unmodifiableList(sets), maker, stockProp, route(m.get("root"), code), productProp, configFile, note);
+    }
+
+    /** a root route (null when absent); a route this app does not know refuses the catalog */
+    private static Route route(Object o, String what) {
+        if (o == null) return null;
+        Map<String, Object> r = Json.obj(o, what + " root");
+        String kind = Json.str(r, "route");
+        if (ROUTE_ADB.equals(kind)) return new Route(kind, null, null, null);
+        if (!ROUTE_SERVICE.equals(kind)) throw new IllegalArgumentException(what + " root " + kind);
+        String trig = r.get("trigger_prop") == null ? null : match(r, "trigger_prop", PROP);
+        return new Route(kind, match(r, "cmd_prop", PROP), match(r, "service", SERVICE), trig);
     }
 
     private static AppUpdate app(Map<String, Object> m, String code, boolean local) {

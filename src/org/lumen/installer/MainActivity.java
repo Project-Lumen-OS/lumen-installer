@@ -55,7 +55,7 @@ import java.util.Locale;
  * says what runs ("Restarting…") and the remote does nothing on it (ActionGate).
  */
 public class MainActivity extends Activity {
-    // Lumen tokens (apps/common/tokens.xml) and the quick-menu look: dark rounded cards, accent #3B78E7
+    // Lumen tokens (apps/core/lumen-ui/share/tokens.xml) and the quick-menu look: dark rounded cards, accent #3B78E7
     static final int BG = Look.BG, CARD = Look.CARD, TEXT = Look.TEXT, DIM = Look.DIM, ACCENT = Look.ACC_SOFT,
             OK = Look.OK, BAD = Look.BAD, WARN = Look.WARN;
     final Handler h = new Handler(Looper.getMainLooper());
@@ -284,8 +284,11 @@ public class MainActivity extends Activity {
         if (d != null) {
             String code = d.code.isEmpty() ? "?" : d.code, stock = d.stock.isEmpty() ? "?" : d.stock;
             // the code once: a name from the list may carry it already, an unknown model has only its code
-            device.setText(d.name.contains(code) ? getString(R.string.device_line_short, d.name, stock)
-                    : getString(R.string.device_line, d.name, code, stock));
+            device.setText(maker(d.name.contains(code) ? getString(R.string.device_line_short, d.name, stock)
+                    : getString(R.string.device_line, d.name, code, stock)));
+            // the catalog row's note (a first test build: what it cannot do yet) under the trial text
+            trialInfo.setText(maker(getString(R.string.trial_info)) + (d.note.isEmpty() ? "" : "\n\n" + d.note));
+            forceWarn.setText(maker(getString(R.string.force_warning)));
             boolean loading = d.verdict == Msg.CATALOG_MISSING && s.gate.held() == Task.CATALOG;
             verdict.setText(loading ? msg(Msg.CATALOG_LOADING, null) : msg(d.verdict, d.args));
             verdict.setTextColor(d.ok() || d.verdict == Msg.APP_UPDATE_OFFERED ? OK : loading || d.verdict == Msg.CATALOG_MISSING ? WARN : BAD);
@@ -577,7 +580,7 @@ public class MainActivity extends Activity {
         if (asking != null && asking.isShowing()) return;
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle(title)
-                .setMessage(body)
+                .setMessage(maker(body))
                 .setNegativeButton(R.string.btn_cancel, null)
                 .setPositiveButton(yes, (x, w) -> r.run())
                 .create();
@@ -686,8 +689,19 @@ public class MainActivity extends Activity {
         if (id == 0) return m.name();
         Object[] a = new Object[m.args];
         for (int i = 0; i < m.args; i++) a[i] = args != null && i < args.length ? args[i] : "";
-        return getString(id, a);
+        return maker(getString(id, a));
     }
+
+    /** a text that names the stock system's maker ({maker}): the maker the catalog gives this projector
+     *  (Engine.Detection.maker), else the one the system names itself (Build.MANUFACTURER); the app knows no maker */
+    static String maker(String text) {
+        if (!text.contains(MAKER)) return text;
+        Engine.Detection d = Snap.I.det;
+        String m = d != null && !d.maker.isEmpty() ? d.maker : android.os.Build.MANUFACTURER;
+        return text.replace(MAKER, m == null || m.isEmpty() ? "?" : m);
+    }
+
+    static final String MAKER = "{maker}";
 
     Button add(int label, View.OnClickListener l) { return addTo(buttons, label, l); }
 

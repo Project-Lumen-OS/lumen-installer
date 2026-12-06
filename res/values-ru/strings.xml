@@ -3,9 +3,9 @@
     <string name="ui_lang">ru</string>
     <string name="working">Готовим Lumen OS Live</string>
     <string name="versions_title">Версии прошивки</string>
-    <string name="device_line">%1$s (%2$s), прошивка XGIMI %3$s</string>
-    <string name="device_line_short">%1$s, прошивка XGIMI %2$s</string>
-    <string name="trial_info">Lumen OS запустится один раз как Lumen OS Live. Система XGIMI и ваши файлы останутся как есть. Следующий перезапуск после Lumen OS Live вернёт систему XGIMI. Чтобы оставить Lumen OS, выберите «Установить» внутри Lumen OS Live. В Lumen OS Live звук и часть видео могут пока не работать. Пока приложение готовит Lumen OS, оно пользуется сервисным доступом XGIMI на проекторе. Не выключайте проектор из розетки.</string>
+    <string name="device_line">%1$s (%2$s), прошивка {maker} %3$s</string>
+    <string name="device_line_short">%1$s, прошивка {maker} %2$s</string>
+    <string name="trial_info">Lumen OS запустится один раз как Lumen OS Live. Система {maker} и ваши файлы останутся как есть. Следующий перезапуск после Lumen OS Live вернёт систему {maker}. Чтобы оставить Lumen OS, выберите «Установить» внутри Lumen OS Live. В Lumen OS Live звук и часть видео могут пока не работать. Пока приложение готовит Lumen OS, оно пользуется сервисным доступом {maker} на проекторе. Не выключайте проектор из розетки.</string>
 
     <string name="step_check">Проверка</string>
     <string name="step_download">Загрузка</string>
@@ -20,7 +20,7 @@
     <string name="btn_restart">Перезапустить</string>
     <string name="btn_later">Позже</string>
     <string name="btn_replace">Подготовить новую Lumen OS Live</string>
-    <string name="confirm_replace_body">Старая Lumen OS Live удалится, новая скачается, подготовится и запустится. Система XGIMI останется как есть.</string>
+    <string name="confirm_replace_body">Старая Lumen OS Live удалится, новая скачается, подготовится и запустится. Система {maker} останется как есть.</string>
     <string name="btn_again">Запустить Lumen OS Live снова</string>
     <string name="btn_remove">Удалить Lumen OS Live</string>
     <string name="btn_cancel">Отмена</string>
@@ -33,31 +33,32 @@
     <string name="btn_busy_restart">Перезапуск…</string>
 
     <string name="confirm_start_title">Запустить Lumen OS Live?</string>
-    <string name="confirm_start_body">Lumen OS Live хранится в памяти проектора в виде файлов. Система XGIMI не меняется. После перезапуска Lumen OS запустится один раз. Следующий перезапуск вернёт систему XGIMI.</string>
+    <string name="confirm_start_body">Lumen OS Live хранится в памяти проектора в виде файлов. Система {maker} не меняется. После перезапуска Lumen OS запустится один раз. Следующий перезапуск вернёт систему {maker}.</string>
     <string name="confirm_keep_yes">Чтобы оставить Lumen OS, выберите «Установить Lumen OS насовсем» в Lumen OS Live.</string>
     <string name="confirm_keep_no">На этом проекторе эта сборка пока запускается только как Lumen OS Live. Установка насовсем придёт с более новой сборкой. Это приложение предложит её здесь, когда она выйдет.</string>
     <string name="confirm_remove_title">Удалить Lumen OS Live?</string>
-    <string name="confirm_remove_body">Файлы Lumen OS Live удалятся, и место освободится. Система XGIMI не меняется.</string>
+    <string name="confirm_remove_body">Файлы Lumen OS Live удалятся, и место освободится. Система {maker} не меняется.</string>
 
     <string name="msg_supported">Lumen OS работает на этом проекторе.</string>
     <string name="msg_board_mismatch">Модель %1$s с железом %2$s нам незнакома. Она не поддерживается.</string>
     <string name="msg_already_lumen">На этом проекторе уже работает Lumen OS %1$s. Обновления приходят в самой Lumen OS.</string>
-    <string name="msg_in_trial">Вы сейчас в Lumen OS Live. Перезапустите проектор, чтобы вернуться к системе XGIMI, или выберите «Установить» внутри Lumen OS Live.</string>
+    <string name="msg_in_trial">Вы сейчас в Lumen OS Live. Перезапустите проектор, чтобы вернуться к системе {maker}, или выберите «Установить» внутри Lumen OS Live.</string>
     <string name="msg_not_orange">Этот проектор заблокирован (%1$s). Lumen OS Live на нём не запустится.</string>
-    <string name="msg_stock_unsupported">Прошивка XGIMI %1$s не поддерживается этой Lumen OS. Поддерживаются %2$s. Ничего не изменилось.</string>
-    <string name="msg_model_stock_unsupported">Модель %1$s с прошивкой XGIMI %2$s не поддерживается. Lumen OS для этой модели работает только с %3$s. Ничего не изменилось.</string>
-    <string name="msg_product_mismatch">Модель %1$s сообщает %2$s вместо %3$s. Её прошивка XGIMI от другой модели. Сначала верните родную прошивку XGIMI, это описано в инструкции. Ничего не изменилось.</string>
-    <string name="msg_model_config_missing">В прошивке XGIMI на этом проекторе нет настроек модели %1$s. Это прошивка других моделей. Сначала верните родную прошивку XGIMI, это описано в инструкции. Ничего не изменилось.</string>
-    <string name="msg_root_unavailable">Сервисный доступ XGIMI на проекторе не ответил. Для него нужна оригинальная прошивка XGIMI. Ничего не изменилось.</string>
+    <string name="msg_stock_unsupported">Прошивка {maker} %1$s не поддерживается этой Lumen OS. Поддерживаются %2$s. Ничего не изменилось.</string>
+    <string name="msg_model_stock_unsupported">Модель %1$s с прошивкой {maker} %2$s не поддерживается. Lumen OS для этой модели работает только с %3$s. Ничего не изменилось.</string>
+    <string name="msg_product_mismatch">Модель %1$s сообщает %2$s вместо %3$s. Её прошивка {maker} от другой модели. Сначала верните родную прошивку {maker}, это описано в инструкции. Ничего не изменилось.</string>
+    <string name="msg_model_config_missing">В прошивке {maker} на этом проекторе нет настроек модели %1$s. Это прошивка других моделей. Сначала верните родную прошивку {maker}, это описано в инструкции. Ничего не изменилось.</string>
+    <string name="msg_root_unavailable">Сервисный доступ {maker} на проекторе не ответил. Для него нужна оригинальная прошивка {maker}. Ничего не изменилось.</string>
+    <string name="msg_root_debug_unavailable">Отладка по сети (ADB) на проекторе не ответила. Включите отладку по сети (ADB) в настройках проектора и снова выберите «Подготовить Lumen OS Live». Ничего не изменилось.</string>
     <string name="msg_root_timeout">Этот шаг шёл слишком долго. Перезапустите проектор и попробуйте снова.</string>
     <string name="msg_root_failed">Этот шаг остановился (%1$s).</string>
-    <string name="msg_no_trial_tool">Эта прошивка XGIMI не умеет запускать Lumen OS Live. Ничего не изменилось.</string>
-    <string name="msg_ota_pending">Обновление XGIMI ещё не закончено. Перезапустите проектор один раз и оставьте его включённым в системе XGIMI минут на 20. Потом снова откройте Lumen OS Live.</string>
+    <string name="msg_no_trial_tool">Эта прошивка {maker} не умеет запускать Lumen OS Live. Ничего не изменилось.</string>
+    <string name="msg_ota_pending">Обновление {maker} ещё не закончено. Перезапустите проектор один раз и оставьте его включённым в системе {maker} минут на 20. Потом снова откройте Lumen OS Live.</string>
     <string name="msg_trial_installed">Lumen OS Live %1$s уже готова на этом проекторе. Чтобы поставить новую версию, нажмите «Подготовить новую Lumen OS Live».</string>
     <string name="msg_trial_installed_other">На проекторе уже есть другая временная система. Сначала удалите её.</string>
-    <string name="msg_check_ok_leftovers">Всё в порядке. Нужно около %1$s ГБ свободного места, и оно есть. Прошлое обновление XGIMI оставило в памяти проектора около %2$s МБ своих служебных файлов. Обычно установка убирает их сама, делать ничего не нужно.</string>
-    <string name="msg_check_ok_leftovers_kept">Всё в порядке. Нужно около %1$s ГБ свободного места, и оно есть. Здесь можно запустить Lumen OS Live. Установить Lumen OS насовсем на этот проектор пока нельзя. Прошлое обновление XGIMI оставило в памяти проектора около %2$s МБ своих рабочих файлов, а эта сборка их не убирает. Когда выйдет сборка, которая их убирает, это приложение предложит установку здесь.</string>
-    <string name="msg_leftovers_stick">Прошлое обновление XGIMI оставило в памяти проектора около %1$s МБ своих служебных файлов, и с ними что-то необычно, поэтому Lumen OS их убирать не будет. Сначала верните систему XGIMI флешкой восстановления, потом сразу возвращайтесь сюда. Как сделать флешку, написано в инструкции на странице проекта.</string>
+    <string name="msg_check_ok_leftovers">Всё в порядке. Нужно около %1$s ГБ свободного места, и оно есть. Прошлое обновление {maker} оставило в памяти проектора около %2$s МБ своих служебных файлов. Обычно установка убирает их сама, делать ничего не нужно.</string>
+    <string name="msg_check_ok_leftovers_kept">Всё в порядке. Нужно около %1$s ГБ свободного места, и оно есть. Здесь можно запустить Lumen OS Live. Установить Lumen OS насовсем на этот проектор пока нельзя. Прошлое обновление {maker} оставило в памяти проектора около %2$s МБ своих рабочих файлов, а эта сборка их не убирает. Когда выйдет сборка, которая их убирает, это приложение предложит установку здесь.</string>
+    <string name="msg_leftovers_stick">Прошлое обновление {maker} оставило в памяти проектора около %1$s МБ своих служебных файлов, и с ними что-то необычно, поэтому Lumen OS их убирать не будет. Сначала верните систему {maker} флешкой восстановления, потом сразу возвращайтесь сюда. Как сделать флешку, написано в инструкции на странице проекта.</string>
     <string name="msg_check_ok">Всё в порядке. Нужно около %1$s ГБ свободного места, и оно есть.</string>
     <string name="msg_net_failed">Не удалось связаться с Lumen OS в интернете (%1$s).</string>
     <string name="msg_sums_bad_sig">Выпуск Lumen OS не прошёл проверку подлинности. Ничего не скачано.</string>
@@ -72,17 +73,17 @@
     <string name="msg_verified">Проверка подлинности пройдена.</string>
     <string name="msg_handover_yes">Установка в два шага. 1. Запустите здесь Lumen OS Live. 2. В Lumen OS Live выберите «Установить Lumen OS насовсем».</string>
     <string name="msg_handover_no">Запустите здесь Lumen OS Live, чтобы пользоваться Lumen OS %1$s. Эта сборка пока не умеет устанавливать Lumen OS насовсем на этот проектор. Когда выйдет сборка, которая умеет, это приложение предложит её здесь.</string>
-    <string name="msg_handover_no_stock">Запустите здесь Lumen OS Live, чтобы пользоваться Lumen OS %1$s. На прошивке XGIMI %2$s установка насовсем не работает. Она работает на прошивке %3$s.</string>
-    <string name="msg_handover_no_leftovers">Запустите здесь Lumen OS Live, чтобы пользоваться Lumen OS %1$s. Установить Lumen OS насовсем на этот проектор пока нельзя. Прошлое обновление XGIMI оставило в памяти проектора около %2$s МБ своих рабочих файлов, а эта сборка их не убирает. Когда выйдет сборка, которая их убирает, это приложение предложит установку здесь.</string>
+    <string name="msg_handover_no_stock">Запустите здесь Lumen OS Live, чтобы пользоваться Lumen OS %1$s. На прошивке {maker} %2$s установка насовсем не работает. Она работает на прошивке %3$s.</string>
+    <string name="msg_handover_no_leftovers">Запустите здесь Lumen OS Live, чтобы пользоваться Lumen OS %1$s. Установить Lumen OS насовсем на этот проектор пока нельзя. Прошлое обновление {maker} оставило в памяти проектора около %2$s МБ своих рабочих файлов, а эта сборка их не убирает. Когда выйдет сборка, которая их убирает, это приложение предложит установку здесь.</string>
     <string name="msg_prepared">Lumen OS Live подготовлена.</string>
     <string name="msg_prepare_failed">Подготовка остановилась (%1$s).</string>
     <string name="msg_trial_only">На %1$s уже работает Lumen OS Live. Установка насовсем на этой модели пока закрыта. Lumen OS скажет об этом внутри Lumen OS Live.</string>
-    <string name="msg_trial_only_stock">На %1$s уже работает Lumen OS Live. На прошивке XGIMI %2$s установка насовсем пока закрыта. Она открыта на прошивке %3$s.</string>
-    <string name="msg_trial_only_leftovers">На %1$s уже работает Lumen OS Live. Установка насовсем на этой модели открыта, но на этом проекторе пока нет. Прошлое обновление XGIMI оставило в памяти проектора около %2$s МБ своих рабочих файлов, а эта сборка их не убирает. Как только появится сборка, которая их убирает, это приложение предложит установку.</string>
+    <string name="msg_trial_only_stock">На %1$s уже работает Lumen OS Live. На прошивке {maker} %2$s установка насовсем пока закрыта. Она открыта на прошивке %3$s.</string>
+    <string name="msg_trial_only_leftovers">На %1$s уже работает Lumen OS Live. Установка насовсем на этой модели открыта, но на этом проекторе пока нет. Прошлое обновление {maker} оставило в памяти проектора около %2$s МБ своих рабочих файлов, а эта сборка их не убирает. Как только появится сборка, которая их убирает, это приложение предложит установку.</string>
     <string name="msg_newer_build">Вышла новая Lumen OS: %1$s. Нажмите «Подготовить новую Lumen OS Live», чтобы её поставить.</string>
     <string name="msg_build_changed">Для этого проектора теперь Lumen OS %1$s. Нажмите «Подготовить новую Lumen OS Live», чтобы её поставить.</string>
     <string name="msg_not_ready">Сначала выполните предыдущие шаги.</string>
-    <string name="msg_start_failed">Lumen OS Live не настроена (%1$s). Ничего не осталось. Следующий перезапуск вернёт систему XGIMI.</string>
+    <string name="msg_start_failed">Lumen OS Live не настроена (%1$s). Ничего не осталось. Следующий перезапуск вернёт систему {maker}.</string>
     <string name="msg_started">Lumen OS Live готова. Перезапустите проектор, и Lumen OS запустится один раз.</string>
     <string name="msg_removed">Lumen OS Live удалена.</string>
     <string name="msg_remove_failed">Lumen OS Live не удалена (%1$s).</string>
@@ -92,8 +93,8 @@
     <string name="msg_error">Что-то пошло не так (%1$s).</string>
 
     <string name="confirm_trial_only">На %1$s это только Lumen OS Live. Установка насовсем на этой модели пока закрыта.</string>
-    <string name="confirm_trial_only_stock">На %1$s с прошивкой XGIMI %2$s это только Lumen OS Live.</string>
-    <string name="confirm_trial_only_leftovers">На этом %1$s пока это только Lumen OS Live. Прошлое обновление XGIMI оставило рабочие файлы, которые эта сборка не убирает.</string>
+    <string name="confirm_trial_only_stock">На %1$s с прошивкой {maker} %2$s это только Lumen OS Live.</string>
+    <string name="confirm_trial_only_leftovers">На этом %1$s пока это только Lumen OS Live. Прошлое обновление {maker} оставило рабочие файлы, которые эта сборка не убирает.</string>
     <string name="confirm_space">Нужно места в памяти проектора: %1$s ГБ. Свободно: %2$s ГБ.</string>
 
     <!-- About (the round "i") -->
@@ -101,18 +102,18 @@
     <string name="about_unknown">неизвестно</string>
     <string name="about_device_title">Этот проектор</string>
     <string name="about_device">Проектор: %1$s (%2$s)</string>
-    <string name="about_stock">Прошивка XGIMI: %1$s</string>
+    <string name="about_stock">Прошивка {maker}: %1$s</string>
     <string name="about_lumen">Lumen OS Live: %1$s</string>
     <string name="about_lumen_unknown">Lumen OS Live: ещё не проверено</string>
     <string name="about_installer">Lumen OS Live %1$s</string>
     <string name="about_what_title">Что произойдёт</string>
-    <string name="about_what_1">Lumen OS запустится один раз как Lumen OS Live, из файлов в памяти проектора. Система XGIMI и ваши файлы останутся как есть.</string>
+    <string name="about_what_1">Lumen OS запустится один раз как Lumen OS Live, из файлов в памяти проектора. Система {maker} и ваши файлы останутся как есть.</string>
     <string name="about_what_2">Внутри Lumen OS Live можно выбрать «Установить», чтобы оставить Lumen OS. Только этот шаг один раз стирает всё на проекторе, и он сначала спрашивает.</string>
     <string name="about_what_3">Перед использованием приложение проверяет, что каждый файл Lumen OS действительно от проекта Lumen OS.</string>
     <string name="about_back_title">Как вернуться назад</string>
-    <string name="about_back_1">В Lumen OS Live просто перезапустите проектор. Он вернётся к системе XGIMI.</string>
+    <string name="about_back_1">В Lumen OS Live просто перезапустите проектор. Он вернётся к системе {maker}.</string>
     <string name="about_back_2">Здесь можно удалить Lumen OS Live, чтобы освободить место.</string>
-    <string name="about_back_3">После установки систему XGIMI возвращает флешка восстановления XGIMI для этой модели. Как это сделать, написано в инструкции на странице проекта.</string>
+    <string name="about_back_3">После установки систему {maker} возвращает флешка восстановления {maker} для этой модели. Как это сделать, написано в инструкции на странице проекта.</string>
     <string name="about_lic_title">Лицензии</string>
     <string name="about_lic_installer">Lumen OS Live и Lumen OS: PolyForm Noncommercial License 1.0.0.</string>
     <string name="about_lic_aosp">Android (AOSP) и LineageOS: Apache License 2.0 и другие открытые лицензии.</string>
@@ -152,14 +153,14 @@
     <string name="btn_busy_app_update">Обновляется…</string>
     <!-- версия прошивки, которой нет в списке для известной модели: пробу можно запустить всё равно -->
     <string name="force_trial">Запустить Lumen OS Live всё равно</string>
-    <string name="force_warning">Эта версия прошивки XGIMI у нас не проверена. Lumen OS Live может пройти без звука или с тёмным экраном. Перезапуск проектора вернёт обычную систему. Установить Lumen OS насовсем с этой версии нельзя.</string>
+    <string name="force_warning">Эта версия прошивки {maker} у нас не проверена. Lumen OS Live может пройти без звука или с тёмным экраном. Перезапуск проектора вернёт обычную систему. Установить Lumen OS насовсем с этой версии нельзя.</string>
     <string name="msg_forced">Версия %1$s не проверена. Запуск Lumen OS Live %2$s возможен на ваш риск.</string>
     <!-- сведения о системе, которые пользователь может нам отправить -->
     <string name="btn_dump">Отправить сведения</string>
     <string name="btn_busy_dump">Отправляем…</string>
     <string name="btn_send">Отправить</string>
     <string name="dump_title">Отправить сведения о проекторе</string>
-    <string name="dump_body">Мы соберём сведения о системе проектора и отправим их нам: модель, версию прошивки, список приложений, части памяти и их размеры, журналы и настройки системы, а для прошивки, которой у нас ещё нет, приложение настроек XGIMI без картинок и видео. Обычно это несколько МБ, для новой прошивки до 25 МБ. На экране видно, сколько осталось. Так мы сможем сделать Lumen OS для вашей модели и прошивки. Пароли, сети Wi-Fi, аккаунты, ключи и серийный номер не отправляются. Проектор ничего не меняет. Если отправка прервётся, нажмите кнопку ещё раз, и она продолжится с того же места. Отправить?</string>
+    <string name="dump_body">Мы соберём сведения о системе проектора и отправим их нам: модель, версию прошивки, список приложений, части памяти и их размеры, журналы и настройки системы, а для прошивки, которой у нас ещё нет, приложение настроек {maker} без картинок и видео. Обычно это несколько МБ, для новой прошивки до 25 МБ. На экране видно, сколько осталось. Так мы сможем сделать Lumen OS для вашей модели и прошивки. Пароли, сети Wi-Fi, аккаунты, ключи и серийный номер не отправляются. Проектор ничего не меняет. Если отправка прервётся, нажмите кнопку ещё раз, и она продолжится с того же места. Отправить?</string>
     <string name="msg_dump_collecting">Собираем сведения о проекторе</string>
     <string name="msg_dump_no_root">Нет доступа к системе. Отправим только основные сведения.</string>
     <string name="msg_dump_no_space">На проекторе мало свободной памяти: свободно %1$s МБ, нужно %2$s МБ. Удалите лишние приложения или файлы и попробуйте ещё раз.</string>

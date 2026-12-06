@@ -61,10 +61,13 @@ public final class Engine {
     /**
      * the signed catalog of builds: its address, and the certificates of its key (the only ones in the app). 1.0.3 reads
      * catalog.json and refuses that whole file for a model code that is not a G and four digits, so the codes of other
-     * letters are only in catalog-v2.json. Each file has its own serial: the kept copy and the
-     * download use this one name, so a serial is only ever compared with one of the same file.
+     * letters are only in catalog-v2.json; 1.0.4 to 1.0.14 refuse catalog-v2.json for a code that is not a capital and
+     * four digits or a stock version without its v, so a model of another maker (a longer code, a stock version like 1.1.52.6) and the
+     * keys of its stock system (Catalog: maker, model_prop, root, note) are only in catalog-v3.json. Each file has its
+     * own serial: the kept copy and the download use this one name, so a serial is only ever compared with one of the
+     * same file.
      */
-    public static final String CATALOG_NAME = "catalog-v2.json";
+    public static final String CATALOG_NAME = "catalog-v3.json";
     public static final String CATALOG_URL = "https://github.com/Project-Lumen-OS/lumen-installer/releases/download/index/" + CATALOG_NAME;
 
     public static final class Config {
@@ -126,6 +129,13 @@ public final class Engine {
         public boolean forced;
         /** the projector's firmware versions: the rows of lumen-about, the same as on the About page of Lumen OS */
         public XgimiFacts facts;
+        /** the maker of the stock system the texts name (the projector's catalog row, else the maker whose model
+         *  property it sets, "" unknown), and the row's note in the user's language ("" none) */
+        public String maker = "", note = "";
+        /** the root route the catalog gives this projector (its row, else its maker's; null: none) and the property its
+         *  model code is in (the root script checks it again) */
+        public Catalog.Route route;
+        public String codeProp;
         public boolean ok() { return verdict == Msg.SUPPORTED || verdict == Msg.FORCED; }
     }
 
@@ -331,18 +341,35 @@ public final class Engine {
     public Detection detect() {
         Map<String, String> p = host.props();
         Detection d = new Detection();
-        d.code = Props.get(p, "ro.boot.xgimi.modelname");
-        if (d.code.isEmpty()) d.code = Props.get(p, "ro.xgimi.modelname");
         d.board = Props.get(p, "ro.boot.hardware");
-        d.stock = Props.get(p, "ro.vendor.build.version.incremental");
         Catalog cat = currentCatalog();
+        // the app knows no model and no maker: the catalog's match rules name the projector (catalog-v3.json); one no
+        // row matches is named by its maker's model property when the catalog knows the maker (not supported yet)
+        Catalog.Entry hit = cat == null ? null : cat.match(p);
+        Catalog.Maker mk = hit != null || cat == null ? null : cat.maker(p);
+        if (hit != null) {
+            Catalog.RuleSet rs = hit.matching(p);
+            d.code = hit.code;
+            d.codeProp = rs.codeProp;
+            d.stock = Props.get(p, hit.stockProp);
+            d.maker = hit.maker;
+            d.route = hit.root;
+        } else if (mk != null) {
+            d.code = mk.code(p);
+            for (String mp : mk.modelProps) if (d.codeProp == null && !Props.get(p, mp).isEmpty()) d.codeProp = mp;
+            d.stock = Props.get(p, mk.stockProp);
+            d.maker = mk.maker;
+            d.route = mk.root;
+        } else {
+            d.stock = Props.get(p, Catalog.STOCK_PROP);
+        }
         // the published DLP controller is model data: the row of the unit's model code in the signed catalog
         d.facts = XgimiFacts.read(k -> Props.get(p, k), host::file, host.kernel(), host::dlpImageVersion, code -> {
             Catalog.Entry e = cat == null ? null : cat.find(code);
             return e == null ? "" : e.dlpController;
         });
         d.catalogSerial = cat == null ? 0 : cat.serial;
-        d.model = cat == null ? null : cat.find(d.code);
+        d.model = hit;
         // the builds this stock version can take: a stable one and the newest beta, each only when it lists the version
         Catalog.Build stable = fits(d.model, ReleaseChannel.STABLE, d.stock), beta = fits(d.model, ReleaseChannel.BETA, d.stock);
         d.betaOffered = stable != null && beta != null;
@@ -352,6 +379,7 @@ public final class Engine {
         d.build = row(stable, beta);
         d.stockRow = d.model == null ? null : d.model.stock(d.stock);
         d.name = d.model != null ? d.model.name : (d.code.isEmpty() ? "?" : d.code);
+        if (d.model != null) d.note = d.model.note.isEmpty() ? "" : Catalog.text(d.model.note, cfg.lang);
         String lumen = Props.get(p, "ro.lumen.version");
         if (lumen.isEmpty()) lumen = Props.get(p, "ro.z9x.version");
         String code = d.code.isEmpty() ? "?" : d.code;
@@ -475,7 +503,7 @@ public final class Engine {
         Root.Job probe = new Root.Job("probe", Root.newNonce());
         Root.Result pr = runRoot(probe, cfg.probeTimeoutMs);
         if (pr == null) return fail(InstallStep.CHECK, Msg.ROOT_UNAVAILABLE);
-        if (!pr.done) return fail(InstallStep.CHECK, rootMsg(pr), rootArgs(pr));
+        if (!pr.done) return fail(InstallStep.CHECK, rootMsg(pr, probe.route), rootArgs(pr));
         if (!m.code.equals(pr.kv("model"))) return fail(InstallStep.CHECK, Msg.ROOT_FAILED, "model " + pr.kv("model"));
         String sn = pr.kv("serial");
         if (sn != null && sn.matches(SERIAL) && !sn.equals("unknown")) unitSerial = sn;
@@ -963,10 +991,10 @@ public final class Engine {
      * app or the projector). Writes nothing outside the app's own dirs. The report code is kept as state dump.code.
      */
     public boolean dump() {
+        // the model code and stock version as the catalog says to read them (the projector's row, else its maker's)
         Map<String, String> p = host.props();
-        String code = Props.get(p, "ro.boot.xgimi.modelname");
-        if (code.isEmpty()) code = Props.get(p, "ro.xgimi.modelname");
-        String stock = Props.get(p, "ro.vendor.build.version.incremental");
+        Detection dd = det != null ? det : detect();
+        String code = dd.code, stock = dd.stock;
         File zip = dumpZip();
         if (dumpPending(zip)) {
             l.message(Msg.DUMP_RESUMING, mb(zip.length()));
@@ -1101,7 +1129,8 @@ public final class Engine {
         if (serial.isEmpty()) serial = Props.get(all, "ro.boot.serialno");
         StringBuilder sum = new StringBuilder("Lumen Installer stock system info (format 2)\n");
         sum.append("model: ").append(code).append('\n').append("board: ").append(Props.get(p, "ro.boot.hardware")).append('\n')
-                .append("stock: ").append(stock).append('\n').append("product: ").append(Props.get(p, "ro.vendor.xgimi.product.name")).append('\n')
+                .append("stock: ").append(stock).append('\n').append("product: ").append(det == null || det.model == null || det.model.productProp == null ? ""
+                        : Props.get(p, det.model.productProp)).append('\n')
                 .append("installer: ").append(cfg.appVersion).append('\n')
                 .append("verdict: ").append(det == null ? "-" : det.verdict).append('\n')
                 .append("catalog: ").append(det == null ? 0 : det.catalogSerial).append('\n')
@@ -1354,6 +1383,16 @@ public final class Engine {
     }
 
     private Root.Result runRoot(Root.Job j, long timeout, Host.LineSink sink) {
+        // the projector's stock system as the catalog describes it: its root route, the property its model code is in,
+        // the properties and file of the product and config checks of its row
+        Detection d = det != null ? det : detect();
+        if (d != null) {
+            j.route = d.route;
+            if (d.codeProp != null) j.put("MODEL_PROP", d.codeProp);
+            Catalog.Entry m = d.model;
+            if (m != null && m.productProp != null) j.put("PRODUCT_PROP", m.productProp);
+            if (m != null && m.configCheck && m.configFile != null) j.put("CONFIG_FILE", m.configFile);
+        }
         try {
             return host.root(j, sink, timeout);
         } catch (IOException e) {
@@ -1362,8 +1401,10 @@ public final class Engine {
         }
     }
 
-    static Msg rootMsg(Root.Result r) {
-        if (!r.started) return Msg.ROOT_UNAVAILABLE;
+    /** route: the job's root route; the stock debugging over the network that did not answer has its own text (what to
+     *  turn on) */
+    static Msg rootMsg(Root.Result r, Catalog.Route route) {
+        if (!r.started) return route != null && Catalog.ROUTE_ADB.equals(route.route) ? Msg.ROOT_DEBUG_UNAVAILABLE : Msg.ROOT_UNAVAILABLE;
         if (!r.failed) return Msg.ROOT_TIMEOUT;
         return Msg.ROOT_FAILED;
     }

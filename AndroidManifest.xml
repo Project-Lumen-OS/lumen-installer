@@ -20,11 +20,13 @@
   1.0.12: the stock system info carries its system part again (the projector's own shell had skipped every line):
   the system logs of this and the last start, the partition table, the state of Lumen OS Live and of stock updates,
   recovery logs, and a list of every part that could not be read with the reason.
+  1.0.15: Start Lumen OS Live takes the user's XGIMI picture settings along (picture modes and every picture value per
+  input, the names of their own modes): a read-only copy for Lumen OS Live's first start, which uses it as its own.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.lumen.installer"
-    android:versionCode="114"
-    android:versionName="1.0.14">
+    android:versionCode="115"
+    android:versionName="1.0.15">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="29" />
 

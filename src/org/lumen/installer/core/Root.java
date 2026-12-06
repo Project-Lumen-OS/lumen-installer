@@ -8,8 +8,10 @@ import java.util.Map;
 
 /**
  * The contract between the app and its root script (assets/lumen_installer.sh), the same on the projector and in the
- * host tests. The app writes job.conf next to the script and starts it as root through XGIMI's stock debugserver
- * service; the script appends to status.txt:
+ * host tests. The app writes job.conf next to the script and starts it as root by the route the catalog names for
+ * the projector (Job.route): a stock init service that runs a command property, or the stock system's own debugging
+ * over the network (AdbShell);
+ * the script appends to status.txt:
  *   LUMENINST_START nonce
  *   KV key=value                 facts (probe) and results
  *   LOG text                     shown in the app's log
@@ -21,11 +23,15 @@ public final class Root {
 
     public static final String[] ACTIONS = { "probe", "install", "enable", "remove", "reboot", "dump" };
     public static final String[] KEYS = { "IMG", "TAIL", "IMG_SIZE", "TAIL_SIZE", "TOTAL", "USERDATA", "IMG_SHA",
-                                          "TAIL_SHA", "NEED_KIB", "MODEL", "SETTINGS_PKG" };
+                                          "TAIL_SHA", "NEED_KIB", "MODEL", "MODEL_PROP", "PRODUCT_PROP", "CONFIG_FILE",
+                                          "SETTINGS_PKG" };
 
     public static final class Job {
         public final String action, nonce;
         public final Map<String, String> params = new LinkedHashMap<>();
+        /** how the app starts the script: the projector's root route from the catalog, null = none (the job does not
+         *  start); not part of job.conf */
+        public Catalog.Route route;
 
         public Job(String action, String nonce) {
             boolean ok = false;

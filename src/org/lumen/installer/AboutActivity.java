@@ -50,11 +50,12 @@ public class AboutActivity extends Activity {
             if (l.msg == Msg.RELEASE_FOUND && l.args != null && l.args.length > 0) lumen = l.args[0];
         card(R.string.about_device_title,
                 getString(R.string.about_device, d == null || d.name.isEmpty() ? unknown : d.name, d == null || d.code.isEmpty() ? "?" : d.code),
-                getString(R.string.about_stock, d == null || d.stock.isEmpty() ? unknown : d.stock),
+                MainActivity.maker(getString(R.string.about_stock, d == null || d.stock.isEmpty() ? unknown : d.stock)),
                 lumen == null ? getString(R.string.about_lumen_unknown) : getString(R.string.about_lumen, lumen),
                 getString(R.string.about_installer, app));
-        card(R.string.about_what_title, getString(R.string.about_what_1), getString(R.string.about_what_2), getString(R.string.about_what_3));
-        card(R.string.about_back_title, getString(R.string.about_back_1), getString(R.string.about_back_2), getString(R.string.about_back_3));
+        card(R.string.about_what_title, MainActivity.maker(getString(R.string.about_what_1)), getString(R.string.about_what_2), getString(R.string.about_what_3));
+        card(R.string.about_back_title, MainActivity.maker(getString(R.string.about_back_1)), getString(R.string.about_back_2),
+                MainActivity.maker(getString(R.string.about_back_3)));
         card(R.string.about_lic_title, getString(R.string.about_lic_installer), getString(R.string.about_lic_aosp), getString(R.string.about_lic_font),
                 getString(R.string.about_lic_icons));
         card(R.string.about_project_title, getString(R.string.about_project_1), getString(R.string.about_project_2));

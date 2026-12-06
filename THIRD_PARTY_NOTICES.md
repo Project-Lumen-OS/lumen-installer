@@ -2,7 +2,7 @@
 
 Lumen Installer is the work of Kamal Muradov, licensed under the PolyForm Noncommercial License 1.0.0 (LICENSE), except the parts below.
 They were written by other people and keep their own licences: nothing here relicenses them. A file that
-mixes upstream code with our changes stays under the upstream licence. tools/ota/licences.py finds these
+mixes upstream code with our changes stays under the upstream licence. release/ota/licences.py finds these
 files and checks that none of them carries the Lumen licence.
 
 ## Material Symbols (google/material-design-icons)

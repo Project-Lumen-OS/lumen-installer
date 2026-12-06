@@ -33,7 +33,7 @@ import org.lumen.installer.core.Props;
 import org.lumen.installer.core.TrialState;
 import org.lumen.qr.QrView;
 
-/** The Sparks card (apps/core/lumen-contrib, apps/LumenInstaller/DESIGN.md "Contribution cards"), in every build
+/** The Sparks card (apps/core/lumen-contrib, apps/installer/DESIGN.md "Contribution cards"), in every build
  *  unless the switch LI_CONTRIB=0. Best effort and off the install path: every call runs on its own thread, any
  *  failure shows no card, nothing here changes what the steps do. One event per kind and version, every answer kept.
  *  The card shows a code still to take with the steps in the bot, a Spark this projector already got (asked from the

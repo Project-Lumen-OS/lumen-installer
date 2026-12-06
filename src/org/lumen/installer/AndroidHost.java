@@ -18,7 +18,9 @@ import android.os.RemoteException;
 import android.os.StatFs;
 import android.system.Os;
 
+import org.lumen.installer.core.AdbShell;
 import org.lumen.installer.core.Bytes;
+import org.lumen.installer.core.Catalog;
 import org.lumen.installer.core.Host;
 import org.lumen.installer.core.Props;
 import org.lumen.installer.core.Root;
@@ -43,17 +45,18 @@ import java.util.concurrent.TimeoutException;
 /**
  * The projector side of the engine on a real stock unit.
  *
- * Root comes from XGIMI's own `debugserver` init service of the stock firmware (user root, oneshot): debugserver.sh ends with
- * `cmd=$(getprop vendor.xgimi.system.debug.cmd); ${cmd}`. The app writes assets/lumen_installer.sh and job.conf into
- * files/root/, sets that property to "/system/bin/sh <script>" and runs `setprop ctl.start debugserver` (stock is
- * SELinux permissive, so an ordinary app may). If the service does not start, it tries the stock property trigger
- * vendor.xgimi.system.debugserver=1 once. The property is cleared after every job.
+ * Root comes by the route the signed catalog gives the projector (Root.Job.route; the app knows no maker): a stock init
+ * service that runs the command in a property as root ("service": the app writes assets/lumen_installer.sh and job.conf
+ * into files/root/, sets cmd_prop to "/system/bin/sh <script>", runs `setprop ctl.start <service>` and, when it does not
+ * start, sets trigger_prop to 1 once; the property is cleared after every job), or the stock system's own debugging over
+ * the network ("adb": core/AdbShell on 127.0.0.1 and the port of service.adb.tcp.port, "root:" when its shell is not
+ * root yet, then the same script started apart from the connection; the adbd stays root until the next restart, as
+ * `adb root` from a computer leaves it). No route: no root job runs.
  *
  * On an installed Lumen OS (1.0.6) it reads installed apps and APK files through the package manager and hands an app
  * update to the system installer (a PackageInstaller session the user confirms on the system screen), never root.
  */
 final class AndroidHost implements Host {
-    static final String DEBUG_CMD = "vendor.xgimi.system.debug.cmd";
     private final Context c;
 
     AndroidHost(Context c) { this.c = c.getApplicationContext(); }
@@ -230,32 +233,65 @@ final class AndroidHost implements Host {
         try (InputStream in = c.getAssets().open("lumen_installer.sh")) {
             Bytes.writeFile(script, Bytes.read(in, 1 << 20));
         }
+        // the picture settings for Lumen OS Live (vendors/xgimi/image/lumen_carry.sh, the same script the Lumen OS image
+        // loads them with), run by the install and enable jobs; root reads it next to the job's script
+        File carry = new File(rd, "lumen_carry.sh");
+        try (InputStream in = c.getAssets().open("lumen_carry.sh")) {
+            Bytes.writeFile(carry, Bytes.read(in, 1 << 20));
+        }
         Bytes.writeFile(conf, Bytes.utf8(job.conf()));
         Bytes.writeFile(status, new byte[0]);
         try {   // root reads and writes them anyway (DAC override); only the app may change the script
             Os.chmod(script.getAbsolutePath(), 0755);
+            Os.chmod(carry.getAbsolutePath(), 0755);
             Os.chmod(conf.getAbsolutePath(), 0644);
             Os.chmod(status.getAbsolutePath(), 0666);
         } catch (Exception e) {
             sink.line("chmod: " + e.getMessage());
         }
+        Catalog.Route route = job.route;
+        if (route == null) {
+            sink.line("no root route for this projector in the catalog");
+            return new Root.Result();
+        }
+        if (Catalog.ROUTE_ADB.equals(route.route)) return adbRoot(script, status, job, sink, timeoutMs);
         String cmd = "/system/bin/sh " + script.getAbsolutePath();
         if (cmd.length() > 91) throw new IOException("command too long for a property: " + cmd);
         try {
-            if (!setprop(DEBUG_CMD, cmd)) return new Root.Result();
-            setprop("ctl.start", "debugserver");
+            if (!setprop(route.cmdProp, cmd)) return new Root.Result();
+            setprop("ctl.start", route.service);
             Root.Result r = tail(status, job.nonce, sink, 15_000L, timeoutMs);
-            if (!r.started) {
+            if (!r.started && route.triggerProp != null) {
                 // the stock rc also starts the service on this property
-                setprop("vendor.xgimi.system.debugserver", "0");
-                setprop("vendor.xgimi.system.debugserver", "1");
+                setprop(route.triggerProp, "0");
+                setprop(route.triggerProp, "1");
                 r = tail(status, job.nonce, sink, 15_000L, timeoutMs);
-                setprop("vendor.xgimi.system.debugserver", "0");
+                setprop(route.triggerProp, "0");
             }
             return r;
         } finally {
-            setprop(DEBUG_CMD, "");   // leave nothing armed
+            setprop(route.cmdProp, "");   // leave nothing armed
         }
+    }
+
+    /** The adb route: the stock adbd on this projector as root, the script started apart from the connection, then
+     *  status.txt followed as for debugserver. Not started (no adbd, a key wanted, no root) = a Result that did not start. */
+    private Root.Result adbRoot(File script, File status, Root.Job job, LineSink sink, long timeoutMs) {
+        String port = Props.get(props(), "service.adb.tcp.port");
+        if (!port.matches("[0-9]{1,5}")) port = Props.get(props(), "persist.adb.tcp.port");
+        int p = port.matches("[0-9]{1,5}") ? Integer.parseInt(port) : 5555;
+        AdbShell adb = new AdbShell("127.0.0.1", p, 10_000);
+        try {
+            if (!adb.ensureRoot(30_000L, sink)) {
+                sink.line("adb on port " + p + ": no root");
+                return new Root.Result();
+            }
+            adb.run(AdbShell.detached(script.getAbsolutePath()), 30_000L);
+        } catch (IOException e) {
+            sink.line("adb on port " + p + ": " + e.getMessage());
+            return new Root.Result();
+        }
+        return tail(status, job.nonce, sink, 15_000L, timeoutMs);
     }
 
     /** Follow status.txt: wait startMs for this job's START line, then until DONE / FAIL or the timeout. */

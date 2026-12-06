@@ -6,7 +6,10 @@
 #   vendor.xgimi.system.debug.cmd = "/system/bin/sh <files>/root/lumen_installer.sh"
 # and starts XGIMI's stock `debugserver` service (init.xgimi.common.rc: user root, oneshot, seclabel logserver; its
 # debugserver.sh ends with `cmd=$(getprop vendor.xgimi.system.debug.cmd); ${cmd}`). The stock
-# firmwares are SELinux permissive, so an ordinary app may set that property and start the service.
+# firmwares are SELinux permissive, so an ordinary app may set that property and start the service. Which route a
+# projector has is the signed catalog's (catalog-v3.json "root"; the app knows no maker): such a stock init service, or
+# the stock system's own debugging over the network (core/AdbShell starts this script through that adbd as root), with
+# the same job.conf either way. The script knows no maker either: the properties and files it checks come in job.conf.
 #
 # Jobs (job.conf: ACTION=, NONCE=, then the parameters the app computed; parsed, never sourced):
 #   probe    read only: what an app cannot see (root, gsi_tool, /metadata/gsi, a trial installed or running, a
@@ -14,8 +17,14 @@
 #   install  `cat IMG TAIL | gsi_tool install --gsi-size TOTAL --userdata-size USERDATA --no-reboot`, then
 #            `gsi_tool enable --single-boot`; writes only the trial's own files (under /data/gsi and /metadata/gsi).
 #            Any failure: `gsi_tool wipe`, nothing stays armed. MODEL: the model code the app found in the signed
-#            list of projectors; the job runs only when the projector reports that code itself.
+#            list of projectors; the job runs only when the projector reports that code itself in MODEL_PROP (the
+#            property the catalog's match rule named it in).
+#   (probe   PRODUCT_PROP: the property of the stock product name, CONFIG_FILE: the model's own config file, when the
+#            catalog row checks them)
 #   enable   arm an installed trial for one more boot (MODEL as for install)
+#            After install and enable armed the trial: lumen_carry.sh save (the app writes it next to this script,
+#            vendors/xgimi/image/lumen_carry.sh): the user's picture settings of this XGIMI system, read only, into
+#            /metadata/lumen_carry for Lumen OS Live's first start (KV carry=saved|none, never a failure of the job).
 #   remove   gsi_tool wipe (refused while the trial runs)
 #   reboot   sync + reboot (only when the user pressed Restart)
 #   dump     read only: the stock system info the user agreed to send (a few MB in the zip, the app adds the stock
@@ -52,13 +61,15 @@ MAPPER=${LI_MAPPER:-/dev/block/mapper}
 MOUNTS=${LI_MOUNTS:-/proc/mounts}
 CACHE=${LI_CACHE:-/cache}
 PSTORE=${LI_PSTORE:-/sys/fs/pstore}
+# the root of the file system the catalog's paths are on (CONFIG_FILE); the host tests' fake projector tree
+FSROOT=${LI_ROOT:-}
 
 # The script knows no model: which models may take a trial is the signed list of projectors' (checked by the app).
 # A write job carries the model code the app checked (MODEL) and runs only on a projector that reports that code.
 
 NONCE=
 ACTION=
-for k in IMG TAIL IMG_SIZE TAIL_SIZE TOTAL USERDATA IMG_SHA TAIL_SHA NEED_KIB MODEL SETTINGS_PKG; do eval "J_$k="; done
+for k in IMG TAIL IMG_SIZE TAIL_SIZE TOTAL USERDATA IMG_SHA TAIL_SHA NEED_KIB MODEL MODEL_PROP PRODUCT_PROP CONFIG_FILE SETTINGS_PKG; do eval "J_$k="; done
 
 out() { echo "$*" >>"$STATUS" 2>/dev/null; }
 kv() { out "KV $1=$2"; }
@@ -78,7 +89,8 @@ blk_kib() {
   s=$(cat "$SYSBLOCK/$n/size") || return 1
   echo $((s / 2))
 }
-model() { m=$(prop ro.boot.xgimi.modelname); [ -n "$m" ] || m=$(prop ro.xgimi.modelname); echo "$m"; }
+# the model code as the projector reports it, in the property the catalog's match rule named (none given: unknown)
+model() { [ -n "$J_MODEL_PROP" ] && prop "$J_MODEL_PROP"; }
 
 # ---- job.conf: only known keys, only safe characters
 [ -r "$JOB" ] || { : >"$STATUS"; echo "LUMENINST_FAIL - bad_job no job.conf" >>"$STATUS"; exit 1; }
@@ -87,7 +99,7 @@ while IFS='=' read -r k v; do
   case "$k" in
     ACTION) case "$v" in probe|install|enable|remove|reboot|dump) ACTION=$v ;; esac ;;
     NONCE) case "$v" in [0-9a-f]*) NONCE=$v ;; esac ;;
-    IMG|TAIL|IMG_SIZE|TAIL_SIZE|TOTAL|USERDATA|IMG_SHA|TAIL_SHA|NEED_KIB|MODEL|SETTINGS_PKG) eval "J_$k=\$v" ;;
+    IMG|TAIL|IMG_SIZE|TAIL_SIZE|TOTAL|USERDATA|IMG_SHA|TAIL_SHA|NEED_KIB|MODEL|MODEL_PROP|PRODUCT_PROP|CONFIG_FILE|SETTINGS_PKG) eval "J_$k=\$v" ;;
   esac
 done <"$JOB"
 : >"$STATUS" 2>/dev/null
@@ -137,10 +149,23 @@ log_cmd() {  # run a command, every output line as LOG, keep its exit code in RC
   while IFS= read -r l; do [ -n "$l" ] && say "$1: $l"; done <"$t"
   rm -f "$t"
 }
-# a write job only for the model the app checked: MODEL must be a model code and the projector must report it
+# the user's picture settings for Lumen OS Live (lumen_carry.sh save): its lines as LOG, its word as KV carry; a
+# missing script or any refusal only means Lumen OS Live starts from the factory picture, as before
+carry_save() {
+  c=$HERE/lumen_carry.sh
+  [ -f "$c" ] || { kv carry none; return 0; }
+  t=$HERE/carry.out
+  LC_DATA=$DATA LC_METADATA=$METADATA sh "$c" save >"$t" 2>&1
+  while IFS= read -r l; do [ -n "$l" ] && say "carry: $l"; done <"$t"
+  w=$(sed -n 's/^result \([a-z_]*\).*/\1/p' "$t" | tail -n 1)
+  rm -f "$t"
+  kv carry "${w:-none}"
+}
+# a write job only for the model the app checked: MODEL must be a model code (a capital letter and 3 to 11 capitals or
+# digits, Catalog.java CODE) and the projector must report it
 write_allowed() {
   m=$(model)
-  case "$J_MODEL" in [A-Z][0-9][0-9][0-9][0-9]) ;; *) return 1 ;; esac
+  case "$J_MODEL" in ''|*[!A-Z0-9]*|[!A-Z]*|?|??|???|?????????????*) return 1 ;; esac
   [ -n "$m" ] && [ "$m" = "$J_MODEL" ]
 }
 
@@ -151,13 +176,14 @@ probe)
   kv serial "$(prop ro.serialno)"
   kv board "$(prop ro.boot.hardware)"
   kv stock "$(prop ro.vendor.build.version.incremental)"
-  kv product "$(prop ro.vendor.xgimi.product.name)"
-  # the stock config folder of this model code (one XGIMI build serves several codes; a firmware without the folder
-  # of this code is another model's): only a model code (a capital letter and four digits) is looked up
-  case "$(model)" in
-    [A-Z][0-9][0-9][0-9][0-9]) ls "$XGIMICONFIG/$(model)" 2>/dev/null | grep -qx 'system\.ini' && kv model_config 1 || kv model_config 0 ;;
-    *) kv model_config 0 ;;
-  esac
+  # the stock product name and the model's own config file, when the catalog row checks them (one firmware may serve
+  # several model codes; a firmware without the file of this code is another model's)
+  [ -n "$J_PRODUCT_PROP" ] && kv product "$(prop "$J_PRODUCT_PROP")"
+  if [ -n "$J_CONFIG_FILE" ]; then
+    case "$J_CONFIG_FILE" in *..*) kv model_config 0 ;; *) [ -f "$FSROOT$J_CONFIG_FILE" ] && kv model_config 1 || kv model_config 0 ;; esac
+  else
+    kv model_config 0
+  fi
   kv vbstate "$(prop ro.boot.verifiedbootstate)"
   kv slot "$(prop ro.boot.slot_suffix)"
   [ "$(prop ro.virtual_ab.enabled)" = true ] && kv virtual_ab 1 || kv virtual_ab 0
@@ -220,6 +246,7 @@ install)
   fi
   log_cmd gsi_tool status
   kv armed 1
+  carry_save
   done_
   ;;
 
@@ -231,6 +258,7 @@ enable)
   [ "$RC" = 0 ] || fail gsi_enable "rc $RC"
   [ -e "$METADATA/gsi/dsu/one_shot_boot" ] || fail one_shot_missing
   kv armed 1
+  carry_save
   done_
   ;;
 
