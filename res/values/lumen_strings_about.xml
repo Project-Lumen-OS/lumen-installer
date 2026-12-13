@@ -16,6 +16,9 @@
     <string name="lumen_about_platform">MediaTek platform</string>
     <string name="lumen_about_remote">Remote</string>
     <string name="lumen_about_wifi">Wi-Fi</string>
+    <string name="lumen_about_projector_hours">Projector hours</string>
+    <string name="lumen_about_light_hours">Light source hours</string>
+    <string name="lumen_about_hours">%1$sh</string>
     <string name="lumen_about_back">Back to the XGIMI system</string>
     <string name="lumen_about_back_summary_file">USB stick file: %1$s</string>
     <string name="lumen_about_back_summary">With the XGIMI recovery USB stick</string>

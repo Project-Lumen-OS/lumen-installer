@@ -20,7 +20,13 @@
     <string name="btn_restart">Перезапустить</string>
     <string name="btn_later">Позже</string>
     <string name="btn_replace">Подготовить новую Lumen OS Live</string>
-    <string name="confirm_replace_body">Старая Lumen OS Live удалится, новая скачается, подготовится и запустится. Система {maker} останется как есть.</string>
+    <string name="confirm_replace_keep">Новая Lumen OS Live скачается, подготовится и запустится вместо старой. Ваши приложения и настройки в Lumen OS Live сохранятся. Система {maker} останется как есть.</string>
+    <string name="confirm_replace_erase">Старая Lumen OS Live удалится, новая скачается, подготовится и запустится. Ваши приложения и настройки в Lumen OS Live будут стёрты, потому что %1$s. Система {maker} останется как есть.</string>
+    <string name="keep_no_tool">эта система {maker} умеет ставить Lumen OS Live только заново</string>
+    <string name="keep_no_size">новой Lumen OS Live нужно заново создать своё хранилище</string>
+    <string name="keep_other_model">установленная Lumen OS Live сделана для другой модели</string>
+    <string name="keep_older">новая сборка старше установленной</string>
+    <string name="keep_no_space">в памяти проектора не хватает места, чтобы их сохранить</string>
     <string name="btn_again">Запустить Lumen OS Live снова</string>
     <string name="btn_remove">Удалить Lumen OS Live</string>
     <string name="btn_cancel">Отмена</string>
@@ -82,6 +88,9 @@
     <string name="msg_trial_only_leftovers">На %1$s уже работает Lumen OS Live. Установка насовсем на этой модели открыта, но на этом проекторе пока нет. Прошлое обновление {maker} оставило в памяти проектора около %2$s МБ своих рабочих файлов, а эта сборка их не убирает. Как только появится сборка, которая их убирает, это приложение предложит установку.</string>
     <string name="msg_newer_build">Вышла новая Lumen OS: %1$s. Нажмите «Подготовить новую Lumen OS Live», чтобы её поставить.</string>
     <string name="msg_build_changed">Для этого проектора теперь Lumen OS %1$s. Нажмите «Подготовить новую Lumen OS Live», чтобы её поставить.</string>
+    <string name="msg_replace_keeps">Ваши приложения и настройки в Lumen OS Live сохранятся.</string>
+    <string name="msg_replace_erases">В этот раз приложения и настройки Lumen OS Live сохранить нельзя. Ничего не удалено. Нажмите «Подготовить новую Lumen OS Live», чтобы узнать причину.</string>
+    <string name="msg_next_asked">Lumen OS Live попросила Lumen OS %1$s. Она сейчас подготовится.</string>
     <string name="msg_not_ready">Сначала выполните предыдущие шаги.</string>
     <string name="msg_start_failed">Lumen OS Live не настроена (%1$s). Ничего не осталось. Следующий перезапуск вернёт систему {maker}.</string>
     <string name="msg_started">Lumen OS Live готова. Перезапустите проектор, и Lumen OS запустится один раз.</string>

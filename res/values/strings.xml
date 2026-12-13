@@ -26,7 +26,13 @@
     <string name="btn_restart">Restart now</string>
     <string name="btn_later">Later</string>
     <string name="btn_replace">Prepare the new Lumen OS Live</string>
-    <string name="confirm_replace_body">The old Lumen OS Live is removed and the new one is downloaded, prepared and started. Your {maker} system stays as it is.</string>
+    <string name="confirm_replace_keep">The new Lumen OS Live is downloaded, prepared and started in place of the old one. Your Lumen OS Live apps and settings stay. Your {maker} system stays as it is.</string>
+    <string name="confirm_replace_erase">The old Lumen OS Live is removed and the new one is downloaded, prepared and started. Your Lumen OS Live apps and settings will be erased, because %1$s. Your {maker} system stays as it is.</string>
+    <string name="keep_no_tool">this {maker} system can only install Lumen OS Live anew</string>
+    <string name="keep_no_size">the new Lumen OS Live needs its storage made anew</string>
+    <string name="keep_other_model">the installed Lumen OS Live is for another model</string>
+    <string name="keep_older">the new build is older than the installed one</string>
+    <string name="keep_no_space">the projector memory has too little free space to keep them</string>
     <string name="btn_again">Start Lumen OS Live again</string>
     <string name="btn_remove">Remove Lumen OS Live</string>
     <string name="btn_cancel">Cancel</string>
@@ -88,6 +94,9 @@
     <string name="msg_trial_only_leftovers">The %1$s can run Lumen OS Live now. Installing permanently is open on this model, but not on this projector yet. An earlier {maker} update left about %2$s MB of its working files in the projector\'s memory, and this build does not clear them. As soon as a build clears them, this app offers the install.</string>
     <string name="msg_newer_build">A newer Lumen OS is out: %1$s. Press Prepare the new Lumen OS Live to get it.</string>
     <string name="msg_build_changed">Lumen OS %1$s is now the version for this projector. Press Prepare the new Lumen OS Live to get it.</string>
+    <string name="msg_replace_keeps">Your Lumen OS Live apps and settings stay.</string>
+    <string name="msg_replace_erases">Your Lumen OS Live apps and settings cannot be kept this time. Nothing was removed. Press Prepare the new Lumen OS Live to read why.</string>
+    <string name="msg_next_asked">Lumen OS Live asked for Lumen OS %1$s. It is prepared now.</string>
     <string name="msg_not_ready">Please do the steps before this one first.</string>
     <string name="msg_start_failed">Lumen OS Live was not set up (%1$s). Nothing is left behind. The next restart is the {maker} system.</string>
     <string name="msg_started">Lumen OS Live is ready. Restart the projector and Lumen OS starts once.</string>

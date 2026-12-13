@@ -42,6 +42,9 @@ final class Snap {
     /** why the install from the trial is closed (null: open), set with trialOnly */
     volatile Engine.Closed closed;
     volatile TrialState trial = TrialState.NONE;
+    /** what replacing the installed Lumen OS Live would keep (Engine.keep after the last task; null: not judged): the
+     *  confirmation of Prepare the new Lumen OS Live says it before the user decides */
+    volatile Engine.Keep keep;
     volatile Engine.Detection det;
     volatile String need = "", free = "";
     /** Version: Stable or Beta (a model with a stable and a beta build) */

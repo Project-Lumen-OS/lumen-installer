@@ -17,16 +17,30 @@ public final class AboutRows {
     public static final String KEY_MODEL = "lumen_model_code", KEY_FIRMWARE = "lumen_xgimi_firmware",
             KEY_ANDROID = "lumen_android", KEY_KERNEL = "lumen_kernel", KEY_BOOT_LOADER = "lumen_boot_loader",
             KEY_GMUI = "lumen_gmui", KEY_PLATFORM = "lumen_platform", KEY_DLP = "lumen_dlp_controller",
-            KEY_FPGA = "lumen_fpga", KEY_REMOTE = "lumen_remote", KEY_WIFI = "lumen_wifi", KEY_BACK = "lumen_back_to_xgimi";
+            KEY_FPGA = "lumen_fpga", KEY_REMOTE = "lumen_remote", KEY_WIFI = "lumen_wifi", KEY_BACK = "lumen_back_to_xgimi",
+            KEY_PROJECTOR_HOURS = "lumen_projector_hours", KEY_LIGHT_HOURS = "lumen_light_hours";
 
     private AboutRows() {}
 
     /** The About page; texts gives each RowText in the projector's language (formats with %1$s placeholders). */
     public static List<AboutRow> of(XgimiFacts f, Function<RowText, String> texts) {
+        return of(f, UsageHours.NONE, texts);
+    }
+
+    /**
+     * The About page with the projector hours and the light source hours the family's HAL gave (right after the
+     * versions, as the stock About page lists them under the versions; a value it could not read has no row).
+     */
+    public static List<AboutRow> of(XgimiFacts f, UsageHours h, Function<RowText, String> texts) {
         if (f.model.isEmpty()) return Collections.emptyList();
         List<AboutRow> rows = new ArrayList<>();
         rows.add(new AboutRow(KEY_MODEL, texts.apply(RowText.MODEL_CODE), f.model, false));
         rows.addAll(versions(f, texts, false));
+        String ph = h.projectorHours(), lh = h.lightHours();
+        if (ph != null) rows.add(row(KEY_PROJECTOR_HOURS, texts.apply(RowText.PROJECTOR_HOURS),
+                String.format(texts.apply(RowText.HOURS), ph)));
+        if (lh != null) rows.add(row(KEY_LIGHT_HOURS, texts.apply(RowText.LIGHT_HOURS),
+                String.format(texts.apply(RowText.HOURS), lh)));
         String back = f.usbFile.isEmpty() ? texts.apply(RowText.BACK_SUMMARY)
                 : String.format(texts.apply(RowText.BACK_SUMMARY_FILE), f.usbFile);
         rows.add(new AboutRow(KEY_BACK, texts.apply(RowText.BACK), back, true));

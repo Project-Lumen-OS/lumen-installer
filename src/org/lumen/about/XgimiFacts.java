@@ -21,7 +21,7 @@ public final class XgimiFacts {
     /** the same version as the system names it: XGIMI's own only while the XGIMI system runs */
     static final String SYSTEM_FIRMWARE_PROP = "ro.build.version.incremental";
     /** set by Lumen OS (and by its older builds), and while a trial runs: the system is not XGIMI's then */
-    static final String[] LUMEN_PROPS = {"ro.lumen.version", "ro.z9x.version"};
+    static final String[] LUMEN_PROPS = {"ro.lumen.version", "ro.lumen.version"};
     static final String TRIAL_PROP = "ro.gsid.image_running";
     /** the MediaTek platform release of the XGIMI vendor, a world readable file */
     public static final String PLATFORM_FILE = "/vendor/etc/version.txt";

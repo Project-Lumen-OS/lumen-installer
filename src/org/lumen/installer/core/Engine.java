@@ -161,6 +161,11 @@ public final class Engine {
     public boolean virtualAb;
     /** the space plan of the last check, bytes: what /data must hold and its parts */
     public long needData, needSystem, needUserdata, needReserve, needDownload, needMargin;
+    /** what replacing the installed Lumen OS Live of this app would keep (the last check's verdict; null: none
+     *  installed or not judged) */
+    public volatile Keep keep;
+    /** the last check planned a replacement in place (Keep.YES): start() runs the root job replace */
+    private boolean keeping;
     private final File dir;
     private final Properties st = new Properties();
 
@@ -381,7 +386,7 @@ public final class Engine {
         d.name = d.model != null ? d.model.name : (d.code.isEmpty() ? "?" : d.code);
         if (d.model != null) d.note = d.model.note.isEmpty() ? "" : Catalog.text(d.model.note, cfg.lang);
         String lumen = Props.get(p, "ro.lumen.version");
-        if (lumen.isEmpty()) lumen = Props.get(p, "ro.z9x.version");
+        if (lumen.isEmpty()) lumen = Props.get(p, "ro.z9x.version");   // lumen-compat(3.0): images before the round 2 rename
         String code = d.code.isEmpty() ? "?" : d.code;
         if ("1".equals(Props.get(p, "ro.gsid.image_running"))) {
             d.verdict = Msg.IN_TRIAL;
@@ -485,8 +490,16 @@ public final class Engine {
     /** offlineOk: the Start of an image this app already downloaded, verified and prepared may go on with the kept
      *  catalog when the network is down (the newest build cannot be downloaded then); every other path needs a fresh
      *  catalog. */
-    boolean check(boolean offlineOk) {
+    boolean check(boolean offlineOk) { return check(offlineOk, false); }
+
+    /** replacing: the installed Lumen OS Live of this app is no refusal when the new build can take its place with its
+     *  apps and settings kept (Keep.YES, judged here every time: {@link #keep}); the check then plans the space for the
+     *  new system alone and start() replaces it in place. Any other verdict ends the check without a message (the
+     *  caller asks or removes). */
+    boolean check(boolean offlineOk, boolean replacing) {
         l.step(InstallStep.CHECK, StepStatus.RUNNING);
+        keep = null;
+        keeping = false;
         // the catalog first, every time: what this model may get is the catalog's
         boolean fresh = refreshCatalog();
         if (!fresh && !(offlineOk && catalogOffline && heldVerified())) {
@@ -539,16 +552,35 @@ public final class Engine {
         if ("1".equals(pr.kv("trial_installed"))) {
             boolean ours = m.code.equals(state("trial.model")) && !state("trial.version").isEmpty();
             trial = ours ? TrialState.OURS : TrialState.OTHER;
-            saveState();
             if (ours) {
+                // what a replacement by the catalog's build would keep: said on the screen before the user decides
+                Catalog.Build nb = d.build;
+                long size = nb == null ? 0 : nb.size;
+                long held = nb != null && nb.sha256.equals(state("image.sha")) ? ParallelDownload.have(imageFile(), size) : 0;
+                long needKeep = plan(size, held, true);
+                keep = keep("1".equals(pr.kv("gsi_keep")), pr.kvLong("trial_userdata", 0), cfg.userdataBytes,
+                        state("trial.model"), m.code, state("trial.version"), nb == null ? "" : nb.version,
+                        Math.min(dataFreeBytes, host.freeBytes(dir)), needKeep);
+                set("replace.keep", keep.name());
+                l.log("a replacement of Lumen OS Live " + state("trial.version") + " keeps its data: " + keep);
+            }
+            saveState();
+            if (!ours) return fail(InstallStep.CHECK, Msg.TRIAL_INSTALLED_OTHER);
+            if (!replacing) {
                 fail(InstallStep.CHECK, Msg.TRIAL_INSTALLED, state("trial.version"));
                 staleNote();   // a newer build than the installed Lumen OS Live: said, Prepare the new one leads
                 return false;
             }
-            return fail(InstallStep.CHECK, Msg.TRIAL_INSTALLED_OTHER);
+            if (keep != Keep.YES) {
+                l.step(InstallStep.CHECK, StepStatus.FAILED);
+                return false;
+            }
+            keeping = true;
+            l.message(Msg.REPLACE_KEEPS);
+        } else {
+            trial = TrialState.NONE;
+            if (!state("trial.version").isEmpty()) { st.remove("trial.version"); st.remove("trial.model"); }
         }
-        trial = TrialState.NONE;
-        if (!state("trial.version").isEmpty()) { st.remove("trial.version"); st.remove("trial.model"); }
 
         // the build of the catalog, checked against its own signed SHA256SUMS and the file on the server
         Catalog.Build b = d.build;
@@ -603,18 +635,12 @@ public final class Engine {
         if (fresh) l.message(Msg.RELEASE_FOUND, version, mb(imageSize));
 
         // space on /data: the trial's files must be there (they are only ever made on /data; pinned, allocated in
-        // full): the trial system (image + tail), the trial's userdata, and on Virtual A/B the size of super that is
-        // kept free on top of each partition it creates (partition_installer.cpp
+        // full): the trial system (image + tail), the trial's userdata (none when the installed one's stays), and on
+        // Virtual A/B the size of super that is kept free on top of each partition it creates (partition_installer.cpp
         // GetMinimumFreeSpaceThreshold, so the peak is userdata + system + super), the tail file, what is still to be
         // downloaded, and a margin.
-        long tail = tailEstimate(imageSize);
         long have = ParallelDownload.have(imageFile(), imageSize);
-        needSystem = imageSize + tail;
-        needUserdata = cfg.userdataBytes;
-        needReserve = virtualAb ? superBytes : 0;
-        needDownload = imageSize - have;
-        needMargin = tail + cfg.marginBytes;
-        needData = needSystem + needUserdata + needReserve + needDownload + needMargin;
+        plan(imageSize, have, keeping);
         long free = Math.min(dataFreeBytes, host.freeBytes(dir));
         set("need.bytes", String.valueOf(needData));
         set("free.bytes", String.valueOf(free));
@@ -634,6 +660,59 @@ public final class Engine {
         long t = 0;
         for (long s : AvbTail.levelSizes(imageSize)) t += s;
         return t + 3 * AvbTail.BS;
+    }
+
+    /** the space plan of an image of this size (held: bytes of it already downloaded), its parts in the need* fields;
+     *  keepData: the installed trial's userdata stays (a replacement in place), so none is made */
+    long plan(long size, long held, boolean keepData) {
+        long tail = tailEstimate(size);
+        needSystem = size + tail;
+        needUserdata = keepData ? 0 : cfg.userdataBytes;
+        needReserve = virtualAb ? superBytes : 0;
+        needDownload = size - held;
+        needMargin = tail + cfg.marginBytes;
+        needData = needSystem + needUserdata + needReserve + needDownload + needMargin;
+        return needData;
+    }
+
+    /**
+     * What replacing the installed Lumen OS Live keeps. The stock trial service of every Live system (AOSP gsi_tool,
+     * Android 13 and 14) has two ways: `install` makes the trial's userdata anew (PartitionInstaller::Preallocate deletes the old
+     * userdata_gsi, Format zeroes its first 4 KiB: Lumen OS Live starts empty), `create-partition --partition-name
+     * system` writes only the system beside the existing userdata_gsi, which keeps the user's apps and settings.
+     */
+    public enum Keep {
+        /** the new system in place of the old one, the apps and settings of Lumen OS Live stay */
+        YES,
+        /** the stock trial tool cannot write a system alone (no create-partition) */
+        NO_TOOL,
+        /** the installed trial's userdata is not of the size this app gives a trial (it is never resized) */
+        NO_SIZE,
+        /** the installed trial is another model's */
+        OTHER_MODEL,
+        /** the new build is older than the installed one, or a version is not one of ours: the data of a newer
+         *  system never goes under an older one */
+        OLDER,
+        /** /data cannot hold the new system while the old trial is still there (the service checks first) */
+        NO_SPACE
+    }
+
+    /** tool: the probe's gsi_keep; trialUserdata: the bytes of the installed trial's userdata (0 unknown); userdata: what
+     *  this app gives a trial; installedModel / model: the model the trial was installed for and this projector's;
+     *  installed / next: their versions; free / need: bytes of /data and the space plan without userdata */
+    public static Keep keep(boolean tool, long trialUserdata, long userdata, String installedModel, String model, String installed,
+                            String next, long free, long need) {
+        if (!tool) return Keep.NO_TOOL;
+        if (trialUserdata <= 0 || trialUserdata != userdata) return Keep.NO_SIZE;
+        if (installedModel == null || !installedModel.equals(model)) return Keep.OTHER_MODEL;
+        if (!notOlder(next, installed)) return Keep.OLDER;
+        if (free < need) return Keep.NO_SPACE;
+        return Keep.YES;
+    }
+
+    /** a is a Lumen OS version of ours and not older than b (also one of ours) */
+    static boolean notOlder(String a, String b) {
+        return a != null && b != null && VERSION.matcher(a).matches() && VERSION.matcher(b).matches() && cmpVersion(a, b) >= 0;
     }
 
     // ------------------------------------------------------------------------------------------------- download
@@ -1205,10 +1284,12 @@ public final class Engine {
         if (det == null || !det.ok()) return fail(InstallStep.START, Msg.NOT_READY);
         if (!canStart()) return fail(InstallStep.START, Msg.NOT_READY);
         if (!prepared()) return fail(InstallStep.START, Msg.NOT_READY);
+        // in place of the installed trial (the check planned it): its userdata stays, so none is made or needed
+        boolean inPlace = keeping;
         long total = imageSize + Long.parseLong(state("tail.size"));
         long superB = parseLong(state("super.kib")) * 1024;
-        long need = total + cfg.userdataBytes + ("1".equals(state("virtual_ab")) ? superB : 0) + cfg.marginBytes;
-        Root.Job j = new Root.Job("install", Root.newNonce())
+        long need = total + (inPlace ? 0 : cfg.userdataBytes) + ("1".equals(state("virtual_ab")) ? superB : 0) + cfg.marginBytes;
+        Root.Job j = new Root.Job(inPlace ? "replace" : "install", Root.newNonce())
                 .put("IMG", imageFile().getAbsolutePath())
                 .put("TAIL", tailFile().getAbsolutePath())
                 .put("IMG_SIZE", String.valueOf(imageSize))
@@ -1222,6 +1303,7 @@ public final class Engine {
         Root.Result r = runRoot(j, cfg.rootTimeoutMs);
         if (r == null) return fail(InstallStep.START, Msg.ROOT_UNAVAILABLE);
         if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, r.failCode.isEmpty() ? "timeout" : r.failCode);
+        keeping = false;
         set("trial.version", version);
         set("trial.model", det.model.code);
         saveState();
@@ -1266,6 +1348,91 @@ public final class Engine {
         trial = TrialState.NONE;
         l.message(Msg.REMOVED);
         return true;
+    }
+
+    /**
+     * Prepare the new Lumen OS Live in place of the installed one. Its userdata (the apps and settings made in Lumen OS
+     * Live) stays when the stock trial tool can write the new system alone (Keep.YES: check, download, verify, prepare,
+     * then the root job replace). Otherwise the old one is removed and the new one installed fresh, but only when the
+     * user read that the data goes (eraseOk: the confirmation said so); without that nothing is removed and the screen
+     * asks with the reason ({@link #keep}).
+     */
+    public boolean replaceTrial(boolean eraseOk) {
+        if (check(false, true)) return download() && verify() && prepare() && start();
+        Keep k = keep;
+        // the check failed for another reason (network, catalog, root, a trial of another app): said, nothing removed
+        if (k == null || k == Keep.YES || trial != TrialState.OURS) return false;
+        if (!eraseOk) return fail(InstallStep.CHECK, Msg.REPLACE_ERASES);
+        l.log("the apps and settings of Lumen OS Live go (" + k + "), the user agreed");
+        return removeTrial() && prepareAll() && start();
+    }
+
+    /** What the request of Lumen OS Live means here (judgeNext). */
+    public enum Next {
+        /** no request (or none readable) */
+        NONE,
+        /** a request without a version of ours */
+        BAD,
+        /** written by a Lumen OS Live of other models than this projector */
+        OTHER_MODEL,
+        /** this app installed no Lumen OS Live for this model (another way did, or it was removed) */
+        NOT_OURS,
+        /** not newer than the installed Lumen OS Live */
+        STALE,
+        /** the signed catalog does not name that build for this model (any more) */
+        NOT_IN_CATALOG,
+        /** that build replaces the installed Lumen OS Live, its apps and settings kept */
+        OK
+    }
+
+    /** version, models: the request's lines; code: this projector's model; trialModel / trialVersion: what this app
+     *  installed; m: this model's catalog entry (null: none) */
+    public static Next judgeNext(String version, String models, String code, String trialModel, String trialVersion, Catalog.Entry m) {
+        if (version == null || version.isEmpty()) return Next.NONE;
+        if (!VERSION.matcher(version).matches()) return Next.BAD;
+        if (code == null || code.isEmpty() || models == null || !Arrays.asList(models.split(",")).contains(code)) return Next.OTHER_MODEL;
+        if (trialVersion == null || trialVersion.isEmpty() || !code.equals(trialModel)) return Next.NOT_OURS;
+        if (!VERSION.matcher(trialVersion).matches() || cmpVersion(version, trialVersion) <= 0) return Next.STALE;
+        return nextBuild(m, version) == null ? Next.NOT_IN_CATALOG : Next.OK;
+    }
+
+    /** the trial build of this version in the entry, null when there is none */
+    static Catalog.Build nextBuild(Catalog.Entry m, String version) {
+        if (m == null) return null;
+        for (Catalog.Build b : m.builds) if (b.trial && b.version.equals(version)) return b;
+        return null;
+    }
+
+    /**
+     * The request Lumen OS Live left for this system (its update screen's "Restart and reinstall": release/ota/image/
+     * lumen_ota.sh next wrote /metadata/lumen_live_next): read and removed by the root job next, which also brings
+     * this app's screen up (show: package/activity, so the user sees what follows), then judged. OK: the channel of
+     * that build is chosen (the request names a beta or a stable build) and the caller replaces the installed Lumen
+     * OS Live keeping its data (replaceTrial(false): nothing is erased without the user's word).
+     */
+    public Next liveNext(String show) {
+        if (det == null) detect();
+        Root.Job j = new Root.Job("next", Root.newNonce());
+        if (show != null && !show.isEmpty()) j.put("SHOW", show);
+        Root.Result r = runRoot(j, cfg.probeTimeoutMs);
+        if (r == null || !r.done) return Next.NONE;
+        String v = r.kv("next_version");
+        if (v == null || v.isEmpty()) return Next.NONE;
+        refreshCatalog();
+        Detection d = detect();
+        Next n = judgeNext(v, r.kv("next_models"), d.model == null ? "" : d.model.code, state("trial.model"),
+                state("trial.version"), d.model);
+        l.log("Lumen OS Live asked for " + v + ": " + n);
+        if (n != Next.OK) return n;
+        Catalog.Build b = nextBuild(d.model, v);
+        if (b.channel != channel()) setChannel(b.channel);
+        d = detect();
+        if (d.build == null || !v.equals(d.build.version)) {
+            l.log("the catalog's " + channel() + " build is " + (d.build == null ? "none" : d.build.version) + ", not " + v);
+            return Next.NOT_IN_CATALOG;
+        }
+        l.message(Msg.NEXT_ASKED, v);
+        return n;
     }
 
     /** Restart (only from the Restart button). The projector goes down within seconds of the request, so this returns

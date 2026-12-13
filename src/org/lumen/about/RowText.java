@@ -26,6 +26,12 @@ public enum RowText {
     WIFI,
     /** a part with its firmware: two placeholders, the part and the version */
     PART_FIRMWARE,
+    /** the projector hours row (stock About getDeviceUsedTime) */
+    PROJECTOR_HOURS,
+    /** the light source hours row (stock About getLightUsedTime) */
+    LIGHT_HOURS,
+    /** an amount of hours: one placeholder, the number with one decimal */
+    HOURS,
     BACK,
     /** the Back row's summary when the stick file name is known: one placeholder, the name */
     BACK_SUMMARY_FILE,

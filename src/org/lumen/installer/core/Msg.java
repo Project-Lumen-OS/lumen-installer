@@ -41,6 +41,9 @@ public enum Msg {
     // start / trial management
     // the catalog has a newer build than the prepared image or the installed Lumen OS Live / names another one now
     NEWER_BUILD(1), BUILD_CHANGED(1),
+    // replacing the installed Lumen OS Live (Engine.Keep): its apps and settings stay / it cannot keep them this time
+    // and nothing went (the screen asks with the reason) / Lumen OS Live asked for this build itself (its version)
+    REPLACE_KEEPS(0), REPLACE_ERASES(0), NEXT_ASKED(1),
     TRIAL_ONLY(1), TRIAL_ONLY_STOCK(3), TRIAL_ONLY_LEFTOVERS(2), NOT_READY(0), START_FAILED(1), STARTED(0), REMOVED(0), REMOVE_FAILED(1), REBOOTING(0),
     REBOOT_FAILED(0), STOPPED(0), ERROR(1);
 

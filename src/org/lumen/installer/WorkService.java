@@ -32,6 +32,9 @@ import java.util.List;
  *   catalog  download the signed catalog of builds again (at the app's start and on Try again)
  *   prepare  check + download + verify + prepare (never writes outside the app's own dir on /data)
  *   start    the same (each step returns at once when already done) + start: gsi_tool install + enable
+ *   replace  the new Lumen OS Live in place of the installed one, its apps and settings kept when the projector can
+ *            (gsi_tool create-partition); replace_keep never erases them, replace may when the user agreed
+ *   next     at the system's start (NextReceiver): the request Lumen OS Live left, then replace_keep for that build
  *   again    gsi_tool enable --single-boot for an installed trial
  *   remove   gsi_tool wipe
  *   restart  reboot (only from the Restart button), returns only when the projector did not go down
@@ -103,6 +106,9 @@ public class WorkService extends Service {
         startForeground(1, notification());
         final Task t = Task.of(a);
         synchronized (WorkService.class) {
+            // the request of Lumen OS Live comes at the start of the system, not from a button: it takes the gate as a
+            // press would (the screen it brings up shows the task's busy button), or waits for the next start
+            if (t == Task.NEXT && !Snap.I.busy) Snap.I.gate.press(t, () -> { });
             if (t == null || Snap.I.busy) {
                 // not run: give the screen its buttons back (the task that runs keeps the gate)
                 if (t != null && t != Snap.I.task) Snap.I.gate.end(t);
@@ -136,10 +142,19 @@ public class WorkService extends Service {
             } else if (t == Task.START) {
                 Snap.I.armed = e.startNewest();
                 Snap.I.prepared = !Snap.I.armed && e.prepared();
-            } else if (t == Task.REPLACE) {
+            } else if (t == Task.REPLACE || t == Task.REPLACE_KEEP) {
+                // the apps and settings of Lumen OS Live stay when they can; REPLACE: the user read that they may go
                 Snap.I.resetSteps();
-                Snap.I.armed = e.removeTrial() && e.prepareAll() && e.start();
+                Snap.I.armed = e.replaceTrial(t == Task.REPLACE);
                 Snap.I.prepared = false;
+            } else if (t == Task.NEXT) {
+                // Lumen OS Live asked for a newer build before this start (NextReceiver): this screen comes up and that
+                // build takes its place, its apps and settings kept; nothing is erased without the user's word
+                Snap.I.resetSteps();
+                if (e.liveNext(getPackageName() + "/" + MainActivity.class.getName()) == Engine.Next.OK) {
+                    Snap.I.armed = e.replaceTrial(false);
+                    Snap.I.prepared = false;
+                }
             } else if (t == Task.AGAIN) {
                 Snap.I.armed = e.enableAgain();
             } else if (t == Task.REMOVE) {
@@ -155,6 +170,7 @@ public class WorkService extends Service {
                 Snap.I.appPkg = e.updatedPkg;
             }
             Snap.I.trial = e.trial;
+            Snap.I.keep = e.keep;
             Snap.I.stale = e.imageStale();
             Snap.I.newer = e.newerBuild();
             Snap.I.offline = e.catalogOffline;

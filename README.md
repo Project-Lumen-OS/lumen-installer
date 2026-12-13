@@ -58,6 +58,13 @@ the signed list of builds on the [index release](https://github.com/Project-Lume
 made from the published [Lumen OS releases](https://github.com/Project-Lumen-OS/lumen-os/releases), not by the app.
 When a build for a new projector is published, the same app offers it. A projector without a build is not touched.
 
+## A newer Lumen OS Live
+
+When a newer build is out, Prepare the new Lumen OS Live puts it in place of the installed one, and your apps and
+settings in Lumen OS Live stay. When they cannot stay this time, the app says why before it starts and removes the old
+Lumen OS Live only after you agree. If the update screen inside Lumen OS Live offers Restart and reinstall, the
+projector restarts and this app prepares the newer build right away.
+
 ## Build
 
 `sh build.sh` builds `build/LumenInstaller.apk` with the Android SDK command line tools (platform 34, build tools

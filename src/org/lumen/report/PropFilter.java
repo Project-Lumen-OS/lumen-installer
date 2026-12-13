@@ -17,7 +17,7 @@ public final class PropFilter {
             "ro.boot.verifiedbootstate", "ro.boot.vbmeta.device_state", "ro.boot.flash.locked", "ro.boot.hardware",
             "ro.boot.mode", "ro.boot.xgimi.modelname", "ro.gsid.image_running", "sys.boot.reason",
             "persist.sys.boot.reason", "sys.boot_completed", "dev.bootcomplete", "ro.boottime.", "init.svc.",
-            "ro.lineage.", "ro.lumen.", "persist.lumen.", "sys.lumen.", "ro.z9x.", "persist.z9x.", "sys.z9x.",
+            "ro.lineage.", "ro.lumen.", "persist.lumen.", "sys.lumen.",
             "vendor.xgimi.ledOn", "ro.vendor.xgimi.watchdog", "ro.sf.", "ro.surface_flinger.", "debug.sf.",
             "persist.sys.sf.", "persist.sys.display", "vendor.display.", "persist.vendor.display.", "ro.vendor.display.",
             "ro.hdmi.", "persist.sys.hdmi.", "ro.lmk.", "dalvik.vm.heap", "ro.config.", "ro.treble.", "ro.debuggable",

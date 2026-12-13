@@ -26,7 +26,10 @@
 #   apply   on Lumen OS, at boot completed: writes the carried Android settings that are still unset, once.
 #
 # The last line of every run is "result <word> [detail]" (save: saved / none; load: imported / kept / skipped / none;
-# apply: applied / none). load also sets sys.lumen.carry to that word and keeps the last result in /data/lumen_carry.
+# apply: applied / none). load also sets sys.lumen.carry to that word and keeps the last result in /data/lumen_carry;
+# every start after the one that met a copy says that kept result again in sys.lumen.carry_first ("imported MODEL",
+# "kept own_database", ...), so a problem report of any later day shows whether the picture came over and why not
+# (a forum report on stock 1.3.44: every Live report read sys.lumen.carry none, the first start's word was gone).
 # Portability: Android's sh (mksh) with toybox, 32-bit userspaces too: no arithmetic on byte counts above 8 digits.
 # Paths are overridable for the host tests (LC_*; init and the installer pass none of them).
 
@@ -131,16 +134,23 @@ in_use() {
   done
   return 1
 }
+# the kept result of the start that met a copy, as sys.lumen.carry_first (letters, digits, space, _ . - only)
+first() {
+  l=$(head -n 1 "$STATE/last" 2>/dev/null | tr -cd 'A-Za-z0-9_ .-' | cut -c1-80)
+  [ -n "$l" ] && have setprop && setprop sys.lumen.carry_first "$l" 2>/dev/null
+  return 0
+}
 loaded() {  # word detail: the last line, the property and the kept result
   mkdir -p "$STATE" 2>/dev/null && chmod 700 "$STATE" 2>/dev/null
   echo "$1 $2" >"$STATE/last" 2>/dev/null
   have setprop && setprop sys.lumen.carry "$1" 2>/dev/null
+  first
   rm -rf "$SNAP"
   result "$1" "$2"
 }
 
 load() {
-  [ -f "$SNAP/carry.conf" ] || { [ -d "$SNAP" ] && rm -rf "$SNAP"; have setprop && setprop sys.lumen.carry none 2>/dev/null; result none no_copy; return 0; }
+  [ -f "$SNAP/carry.conf" ] || { [ -d "$SNAP" ] && rm -rf "$SNAP"; have setprop && setprop sys.lumen.carry none 2>/dev/null; first; result none no_copy; return 0; }
   [ "$(conf format)" = "$FORMAT" ] || { loaded skipped format; return 0; }
   [ "$(conf model)" = "$(model)" ] || { loaded skipped other_model; return 0; }
   [ -n "$(conf vendor)" ] && [ "$(conf vendor)" = "$(vendor_build)" ] || { loaded skipped other_vendor_build; return 0; }

@@ -20,12 +20,22 @@
 #            list of projectors; the job runs only when the projector reports that code itself in MODEL_PROP (the
 #            property the catalog's match rule named it in).
 #   (probe   PRODUCT_PROP: the property of the stock product name, CONFIG_FILE: the model's own config file, when the
-#            catalog row checks them)
+#            catalog row checks them; trial_userdata: the bytes of the installed trial's own userdata, gsi_keep: the
+#            stock gsi_tool can put a trial system in place alone)
+#   replace  the installed trial's system replaced in place, its userdata (the apps and settings made in Lumen OS
+#            Live) kept: `cat IMG TAIL | gsi_tool create-partition --partition-name system --size TOTAL` (AOSP
+#            gsi_tool's partition install: it deletes the old system_gsi and writes the new one, userdata_gsi, its
+#            row in the trial's lp_metadata and its key file stay; `install` makes userdata_gsi anew), then
+#            `gsi_tool enable --single-boot`. Only over a trial whose userdata is USERDATA bytes. A failure after the
+#            old system went: `gsi_tool wipe` (the unfinished trial goes at its next start anyway).
+#   next     what Lumen OS Live asked for (its update screen's "Restart and reinstall", release/ota/image/lumen_ota.sh
+#            next): /metadata/lumen_live_next (version=, models=) read as KV and removed; with SHOW (the app's screen,
+#            package/activity) that screen opens (am start) when a request was there
 #   enable   arm an installed trial for one more boot (MODEL as for install)
 #            After install and enable armed the trial: lumen_carry.sh save (the app writes it next to this script,
 #            vendors/xgimi/image/lumen_carry.sh): the user's picture settings of this XGIMI system, read only, into
 #            /metadata/lumen_carry for Lumen OS Live's first start (KV carry=saved|none, never a failure of the job).
-#   remove   gsi_tool wipe (refused while the trial runs)
+#   remove   gsi_tool wipe (refused while the trial runs), and a request Lumen OS Live left (next) goes with it
 #   reboot   sync + reboot (only when the user pressed Restart)
 #   dump     read only: the stock system info the user agreed to send (a few MB in the zip, the app adds the stock
 #            settings app without its media for a firmware the catalog does not know). Runs every line of dump_table below (getprop, the partition table, dumpsys of every
@@ -69,7 +79,7 @@ FSROOT=${LI_ROOT:-}
 
 NONCE=
 ACTION=
-for k in IMG TAIL IMG_SIZE TAIL_SIZE TOTAL USERDATA IMG_SHA TAIL_SHA NEED_KIB MODEL MODEL_PROP PRODUCT_PROP CONFIG_FILE SETTINGS_PKG; do eval "J_$k="; done
+for k in IMG TAIL IMG_SIZE TAIL_SIZE TOTAL USERDATA IMG_SHA TAIL_SHA NEED_KIB MODEL MODEL_PROP PRODUCT_PROP CONFIG_FILE SETTINGS_PKG SHOW; do eval "J_$k="; done
 
 out() { echo "$*" >>"$STATUS" 2>/dev/null; }
 kv() { out "KV $1=$2"; }
@@ -97,9 +107,9 @@ model() { [ -n "$J_MODEL_PROP" ] && prop "$J_MODEL_PROP"; }
 while IFS='=' read -r k v; do
   case "$v" in *[!A-Za-z0-9._/-]*) continue ;; esac
   case "$k" in
-    ACTION) case "$v" in probe|install|enable|remove|reboot|dump) ACTION=$v ;; esac ;;
+    ACTION) case "$v" in probe|install|replace|next|enable|remove|reboot|dump) ACTION=$v ;; esac ;;
     NONCE) case "$v" in [0-9a-f]*) NONCE=$v ;; esac ;;
-    IMG|TAIL|IMG_SIZE|TAIL_SIZE|TOTAL|USERDATA|IMG_SHA|TAIL_SHA|NEED_KIB|MODEL|MODEL_PROP|PRODUCT_PROP|CONFIG_FILE|SETTINGS_PKG) eval "J_$k=\$v" ;;
+    IMG|TAIL|IMG_SIZE|TAIL_SIZE|TOTAL|USERDATA|IMG_SHA|TAIL_SHA|NEED_KIB|MODEL|MODEL_PROP|PRODUCT_PROP|CONFIG_FILE|SETTINGS_PKG|SHOW) eval "J_$k=\$v" ;;
   esac
 done <"$JOB"
 : >"$STATUS" 2>/dev/null
@@ -168,6 +178,73 @@ write_allowed() {
   case "$J_MODEL" in ''|*[!A-Z0-9]*|[!A-Z]*|?|??|???|?????????????*) return 1 ;; esac
   [ -n "$m" ] && [ "$m" = "$J_MODEL" ]
 }
+# the bytes of the installed trial's own userdata, empty when there is none: the trial keeps an image in parts that its
+# header file names one per line (libfiemap SplitFiemap; a real unit: userdata_gsi.img lists userdata_gsi.img.0000 of
+# 8589934592 bytes). awk adds them up: a 32-bit shell cannot hold the count
+trial_userdata() {
+  h=$DATA/gsi/dsu/userdata_gsi.img
+  [ -f "$h" ] || return 0
+  while IFS= read -r p; do
+    case "$p" in ''|.*|*[!A-Za-z0-9._-]*) continue ;; esac
+    ls -lnL "$DATA/gsi/dsu/$p" 2>/dev/null
+  done <"$h" | awk '{ s += $5; n++ } END { if (n) printf "%.0f\n", s }'
+}
+# the stock gsi_tool can put a trial system in place alone (AOSP gsi_tool create-partition): asked without a size it
+# stops at once with its own words and writes nothing (it returns before an install opens); a gsi_tool without
+# the command answers "Unrecognized command"
+gsi_keep() {
+  have gsi_tool || return 1
+  gsi_tool create-partition 2>&1 | grep -q 'Partition size must be greater than zero'
+}
+# the checks of a job that writes a trial (install, replace): the model, every key, an unlocked boot, the stock
+# trial tool, no trial running
+write_checks() {
+  write_allowed || fail not_allowed "model $(model), job ${J_MODEL:-none}"
+  for k in IMG TAIL IMG_SIZE TAIL_SIZE TOTAL USERDATA IMG_SHA TAIL_SHA NEED_KIB MODEL; do
+    eval "v=\$J_$k"; [ -n "$v" ] || fail bad_job "missing $k"
+  done
+  [ "$(prop ro.boot.verifiedbootstate)" = orange ] || fail not_orange "$(prop ro.boot.verifiedbootstate)"
+  have gsi_tool || fail no_gsi_tool
+  [ -d "$METADATA/gsi" ] || fail no_metadata_gsi
+  [ "$(prop ro.gsid.image_running)" = 1 ] && fail trial_running
+  return 0
+}
+# ... then no stock update pending, the image and its tail whole (size, sha256) and the free space the app computed
+image_checks() {
+  ota_pending && fail ota_pending
+  say "image $J_IMG"
+  [ -r "$J_IMG" ] && [ -r "$J_TAIL" ] || fail files "image or tail missing"
+  [ "$(fsize "$J_IMG")" = "$J_IMG_SIZE" ] || fail files "image size $(fsize "$J_IMG") != $J_IMG_SIZE"
+  [ "$(fsize "$J_TAIL")" = "$J_TAIL_SIZE" ] || fail files "tail size $(fsize "$J_TAIL") != $J_TAIL_SIZE"
+  f=$(free_kib "$DATA")
+  [ -n "$f" ] && [ "$f" -ge "$J_NEED_KIB" ] || fail no_space "free ${f:-?} KiB, need $J_NEED_KIB KiB"
+  say "checking the tail and the image (sha256)"
+  [ "$(sha "$J_TAIL")" = "$J_TAIL_SHA" ] || fail sha "tail"
+  [ "$(sha "$J_IMG")" = "$J_IMG_SHA" ] || fail sha "image"
+}
+# the trial written: one boot armed (removed again when that fails), the picture settings for its first start
+arm_trial() {
+  log_cmd gsi_tool enable --single-boot
+  if [ "$RC" != 0 ]; then
+    log_cmd gsi_tool wipe
+    fail gsi_enable "rc $RC"
+  fi
+  if [ ! -e "$METADATA/gsi/dsu/one_shot_boot" ]; then
+    log_cmd gsi_tool wipe
+    fail one_shot_missing "no $METADATA/gsi/dsu/one_shot_boot: not armed, removed"
+  fi
+  log_cmd gsi_tool status
+  kv armed 1
+  carry_save
+}
+# a gsi_tool run fed with the image and its tail, every output line as LOG, its exit code in RC
+feed_gsi() {
+  t=$HERE/cmd.out
+  cat "$J_IMG" "$J_TAIL" | gsi_tool "$@" >"$t" 2>&1
+  RC=$?
+  while IFS= read -r l; do [ -n "$l" ] && say "gsi_tool: $l"; done <"$t"
+  rm -f "$t"
+}
 
 case "$ACTION" in
 probe)
@@ -195,6 +272,9 @@ probe)
   fi
   gsi_installed && kv trial_installed 1 || kv trial_installed 0
   [ -e "$METADATA/gsi/dsu/one_shot_boot" ] && kv trial_one_shot 1 || kv trial_one_shot 0
+  # what a replacement of the installed trial may keep (replace): its userdata's size and the tool's command
+  kv trial_userdata "$(trial_userdata)"
+  gsi_keep && kv gsi_keep 1 || kv gsi_keep 0
   ota_pending && kv ota_pending 1 || kv ota_pending 0
   kv ota_state "$(ota_state_hex)"
   kv ota_markers "$(ota_markers)"
@@ -206,47 +286,58 @@ probe)
   ;;
 
 install)
-  write_allowed || fail not_allowed "model $(model), job ${J_MODEL:-none}"
-  for k in IMG TAIL IMG_SIZE TAIL_SIZE TOTAL USERDATA IMG_SHA TAIL_SHA NEED_KIB MODEL; do
-    eval "v=\$J_$k"; [ -n "$v" ] || fail bad_job "missing $k"
-  done
-  [ "$(prop ro.boot.verifiedbootstate)" = orange ] || fail not_orange "$(prop ro.boot.verifiedbootstate)"
-  have gsi_tool || fail no_gsi_tool
-  [ -d "$METADATA/gsi" ] || fail no_metadata_gsi
-  [ "$(prop ro.gsid.image_running)" = 1 ] && fail trial_running
+  write_checks
   gsi_installed && fail trial_installed "remove the installed trial first"
-  ota_pending && fail ota_pending
-  say "image $J_IMG"
-  [ -r "$J_IMG" ] && [ -r "$J_TAIL" ] || fail files "image or tail missing"
-  [ "$(fsize "$J_IMG")" = "$J_IMG_SIZE" ] || fail files "image size $(fsize "$J_IMG") != $J_IMG_SIZE"
-  [ "$(fsize "$J_TAIL")" = "$J_TAIL_SIZE" ] || fail files "tail size $(fsize "$J_TAIL") != $J_TAIL_SIZE"
-  f=$(free_kib "$DATA")
-  [ -n "$f" ] && [ "$f" -ge "$J_NEED_KIB" ] || fail no_space "free ${f:-?} KiB, need $J_NEED_KIB KiB"
-  say "checking the tail and the image (sha256)"
-  [ "$(sha "$J_TAIL")" = "$J_TAIL_SHA" ] || fail sha "tail"
-  [ "$(sha "$J_IMG")" = "$J_IMG_SHA" ] || fail sha "image"
+  image_checks
   say "gsi_tool install --gsi-size $J_TOTAL --userdata-size $J_USERDATA --no-reboot"
-  t=$HERE/cmd.out
-  cat "$J_IMG" "$J_TAIL" | gsi_tool install --gsi-size "$J_TOTAL" --userdata-size "$J_USERDATA" --no-reboot >"$t" 2>&1
-  RC=$?
-  while IFS= read -r l; do [ -n "$l" ] && say "gsi_tool: $l"; done <"$t"
-  rm -f "$t"
+  feed_gsi install --gsi-size "$J_TOTAL" --userdata-size "$J_USERDATA" --no-reboot
   if [ "$RC" != 0 ]; then
     log_cmd gsi_tool wipe
     fail gsi_install "rc $RC"
   fi
-  log_cmd gsi_tool enable --single-boot
+  arm_trial
+  done_
+  ;;
+
+replace)
+  write_checks
+  gsi_installed || fail not_installed "no trial to replace"
+  # its userdata stays as it is: only one of the size this app gives a trial (8 GiB), never resized
+  u=$(trial_userdata)
+  [ -n "$u" ] && [ "$u" = "$J_USERDATA" ] || fail keep_size "trial userdata ${u:-none} B, job $J_USERDATA B"
+  gsi_keep || fail keep_tool "gsi_tool has no create-partition"
+  image_checks
+  say "gsi_tool create-partition --partition-name system --size $J_TOTAL (userdata kept)"
+  feed_gsi create-partition --partition-name system --size "$J_TOTAL"
   if [ "$RC" != 0 ]; then
+    # the old system went first: an unfinished trial never stays (it goes at its next start anyway)
     log_cmd gsi_tool wipe
-    fail gsi_enable "rc $RC"
+    fail gsi_replace "rc $RC"
   fi
-  if [ ! -e "$METADATA/gsi/dsu/one_shot_boot" ]; then
+  u=$(trial_userdata)
+  if [ "$u" != "$J_USERDATA" ]; then
     log_cmd gsi_tool wipe
-    fail one_shot_missing "no $METADATA/gsi/dsu/one_shot_boot: not armed, removed"
+    fail keep_lost "trial userdata ${u:-none} B after the replace"
   fi
-  log_cmd gsi_tool status
-  kv armed 1
-  carry_save
+  kv kept 1
+  arm_trial
+  done_
+  ;;
+
+next)
+  f=$METADATA/lumen_live_next
+  if [ ! -f "$f" ]; then kv next_version ""; done_; fi
+  v=$(sed -n 's/^version=\([A-Za-z0-9._-]*\)$/\1/p' "$f" | head -n 1)
+  m=$(sed -n 's/^models=\([A-Z0-9,]*\)$/\1/p' "$f" | head -n 1)
+  # one request, one answer: it goes whatever the app decides
+  rm -f "$f"
+  kv next_version "$v"
+  kv next_models "$m"
+  say "Lumen OS Live asked for ${v:-nothing} (models ${m:-none}), request removed"
+  case "$J_SHOW" in
+    ''|*..*|*[!A-Za-z0-9._/]*) ;;
+    */*) [ -n "$v" ] && am start -n "$J_SHOW" >/dev/null 2>&1 && kv shown 1 ;;
+  esac
   done_
   ;;
 
@@ -264,6 +355,7 @@ enable)
 
 remove)
   [ "$(prop ro.gsid.image_running)" = 1 ] && fail trial_running "restart to the XGIMI system first"
+  rm -f "$METADATA/lumen_live_next"
   log_cmd gsi_tool wipe
   [ "$RC" = 0 ] || fail wipe "rc $RC"
   gsi_installed && fail wipe "still installed"
@@ -388,7 +480,7 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
   }
   # what a Lumen OS start left when it did not finish (read only): the kernel log of the start before this one as stock
   # saved it at its next start (dropbox SYSTEM_LAST_KMSG, recovery logs), the records the Lumen image keeps in /metadata
-  # (boot rescue z9x_rescue, update gate z9x_ota / lumen_ota, Google add-on z9x_gapps), Lumen's own persistent log in
+  # (boot rescue lumen_rescue, update gate lumen_ota_v1 / lumen_ota, Google add-on lumen_gapps_addon), Lumen's own persistent log in
   # /data/misc/lumen_logs (the two newest starts) and the boot records of bootstat. LR-ARDG4Z: the one proof of how the
   # installed Lumen OS ended was a SYSTEM_LAST_KMSG entry inside dumpsys dropbox.
   dump_lumen_left() {
@@ -401,7 +493,8 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
       esac
       echo
     done
-    for d in "$METADATA"/z9x_rescue "$METADATA"/z9x_ota "$METADATA"/z9x_gapps "$METADATA"/lumen_ota; do
+    for d in "$METADATA"/lumen_rescue "$METADATA"/lumen_ota_v1 "$METADATA"/lumen_gapps_addon "$METADATA"/lumen_uires "$METADATA"/lumen_ota \
+        "$METADATA"/z9x_rescue "$METADATA"/z9x_ota "$METADATA"/z9x_gapps "$METADATA"/z9x_uires; do   # lumen-compat(3.0): images before the rename
       [ -d "$d" ] || continue
       echo "== ls -laR $d"; ls -laR "$d" 2>&1
       find "$d" -type f -size -1048577c 2>/dev/null | sort | while read -r f; do echo "== $f"; tail -c 262144 "$f"; echo; done

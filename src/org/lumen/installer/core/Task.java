@@ -11,8 +11,15 @@ public enum Task {
     PREPARE(true, true),
     /** the trial goes into the projector's memory and one boot is armed */
     START(false, false),
-    /** remove the old trial, prepare the new image, start it */
+    /** remove the old trial, prepare the new image, start it: the user agreed that its apps and settings may go (they
+     *  stay when the projector can keep them, Engine.Keep) */
     REPLACE(true, true),
+    /** the new image in place of the old trial, its apps and settings kept; nothing is removed when they cannot be
+     *  kept (the screen asks again with the reason) */
+    REPLACE_KEEP(true, true),
+    /** at the start of the projector's own system (NextReceiver): what Lumen OS Live asked for in its update screen,
+     *  then that build in place of it with its apps and settings kept (as REPLACE_KEEP) */
+    NEXT(true, true),
     /** arm the installed trial for one more boot */
     AGAIN(false, false),
     /** remove the trial */

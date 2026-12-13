@@ -426,9 +426,9 @@ public class MainActivity extends Activity {
             first = add(R.string.btn_restart, v -> act(Task.RESTART));
             add(R.string.btn_later, v -> finish());
         } else if (key.startsWith("ours")) {
-            // a newer image (stick folder / release) replaces the old trial in one go: remove, prepare, start
-            first = add(R.string.btn_replace, v -> confirm(R.string.confirm_start_title, getString(R.string.confirm_replace_body),
-                    R.string.btn_replace, () -> act(Task.REPLACE)));
+            // a newer build in place of the installed Lumen OS Live in one go; the question says first whether its apps
+            // and settings stay (Engine.Keep) or go, and why
+            first = add(R.string.btn_replace, v -> replaceAsked());
             // the installed one again only while nothing newer is known (or the catalog cannot be read now)
             if (!key.contains(":newer")) add(R.string.btn_again, v -> act(Task.AGAIN));
             add(R.string.btn_remove, v -> confirm(R.string.confirm_remove_title, getString(R.string.confirm_remove_body),
@@ -531,6 +531,31 @@ public class MainActivity extends Activity {
         confirm(R.string.dump_title, getString(R.string.dump_body), R.string.btn_send, () -> act(Task.DUMP));
     }
 
+    /** Prepare the new Lumen OS Live: the question says whether the apps and settings of the installed one stay or go,
+     *  and why they go (Snap.keep, the last check's Engine.Keep). Stay: REPLACE_KEEP, which never erases (a run that
+     *  finds they cannot stay after all removes nothing and asks again); go: REPLACE. */
+    void replaceAsked() {
+        Engine.Keep k = Snap.I.keep;
+        if (k == null || k == Engine.Keep.YES) {
+            confirm(R.string.confirm_start_title, getString(R.string.confirm_replace_keep), R.string.btn_replace,
+                    () -> act(Task.REPLACE_KEEP));
+        } else {
+            confirm(R.string.confirm_start_title, getString(R.string.confirm_replace_erase, getString(keepWhy(k))),
+                    R.string.btn_replace, () -> act(Task.REPLACE));
+        }
+    }
+
+    /** why the apps and settings of the installed Lumen OS Live cannot stay */
+    static int keepWhy(Engine.Keep k) {
+        switch (k) {
+            case NO_TOOL: return R.string.keep_no_tool;
+            case NO_SIZE: return R.string.keep_no_size;
+            case OTHER_MODEL: return R.string.keep_other_model;
+            case OLDER: return R.string.keep_older;
+            default: return R.string.keep_no_space;
+        }
+    }
+
     /** on the XGIMI system (not in a trial, not on Lumen OS): send the system info (the full firmware copy to a USB
      *  stick is LumenDump's) */
     Button addDumpButtons(Engine.Detection d) {
@@ -553,7 +578,7 @@ public class MainActivity extends Activity {
     static int busyLabel(Task t) {
         switch (t) {
             case CATALOG: return R.string.btn_busy_catalog;
-            case PREPARE: case REPLACE: return R.string.btn_busy_prepare;
+            case PREPARE: case REPLACE: case REPLACE_KEEP: case NEXT: return R.string.btn_busy_prepare;
             case START: case AGAIN: return R.string.btn_busy_start;
             case REMOVE: return R.string.btn_busy_remove;
             case APP_UPDATE: return R.string.btn_busy_app_update;
