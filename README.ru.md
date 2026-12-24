@@ -7,7 +7,7 @@
 
 Lumen OS всегда скачивается через интернет самого проектора, по Wi-Fi или Ethernet. Это приложение и есть единственный
 способ её поставить. Исключение одно, XGIMI Play 6: он пока ставится с компьютера, см. его
-[инструкцию](https://github.com/Project-Lumen-OS/lumen-os/blob/main/docs/install/play6/ru.md).
+[инструкцию](https://github.com/Project-Lumen-OS/lumen-os/blob/main/docs/install/computer-install/ru.md).
 
 [English version](README.md)
 
@@ -41,6 +41,7 @@ Lumen OS всегда скачивается через интернет сам�
 | XGIMI RS30 Pro Flagship | G0171 | только Lumen OS Live |
 | XGIMI RS30 Pro Max | G0124 | только Lumen OS Live |
 | XGIMI RS30 Ultra | G0114 | только Lumen OS Live |
+| XGIMI RS30 Ultra Flagship | G0169 | только Lumen OS Live |
 | XGIMI RS30 Ultra Highlight | G0170 | только Lumen OS Live |
 | XGIMI RS30 Ultra Max | G0115 | только Lumen OS Live |
 | XGIMI RS30 Ultra Max Flagship | G0155 | только Lumen OS Live |

@@ -7,7 +7,7 @@ projector before it is used. You can try Lumen OS first in Lumen OS Live: the XG
 
 Lumen OS always downloads over the projector's own internet connection, Wi-Fi or Ethernet. This app is the only
 way to install it. The XGIMI Play 6 is the one exception: it still installs with a computer, see its
-[guide](https://github.com/Project-Lumen-OS/lumen-os/blob/main/docs/install/play6/en.md).
+[guide](https://github.com/Project-Lumen-OS/lumen-os/blob/main/docs/install/computer-install/en.md).
 
 [Русская версия](README.ru.md)
 
@@ -41,6 +41,7 @@ way to install it. The XGIMI Play 6 is the one exception: it still installs with
 | XGIMI RS30 Pro Flagship | G0171 | Lumen OS Live only |
 | XGIMI RS30 Pro Max | G0124 | Lumen OS Live only |
 | XGIMI RS30 Ultra | G0114 | Lumen OS Live only |
+| XGIMI RS30 Ultra Flagship | G0169 | Lumen OS Live only |
 | XGIMI RS30 Ultra Highlight | G0170 | Lumen OS Live only |
 | XGIMI RS30 Ultra Max | G0115 | Lumen OS Live only |
 | XGIMI RS30 Ultra Max Flagship | G0155 | Lumen OS Live only |
