@@ -1,0 +1,30 @@
+name: check
+# Builds the app without a signature and runs its tests, for every change and every pull request, on runners of GitHub.
+# No key, no secret, nothing is published.
+"on":
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: The wrapper is the known one
+        shell: bash
+        run: |
+          sha256sum --check --strict <<'END'
+          238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5  gradle/wrapper/gradle-wrapper.jar
+          e81b90975868be2513ca00d6a5a01303a406a5cb01a306210b887e983e4b17ae  gradle/wrapper/gradle-wrapper.properties
+          END
+      - name: Programs for the tests
+        shell: bash
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends mksh erofs-utils
+      - name: Build and test
+        shell: bash
+        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew --no-daemon --console=plain assemble check
