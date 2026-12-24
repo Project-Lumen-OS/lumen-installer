@@ -1,0 +1,24 @@
+# COPIES.tsv: what in this repository is a copy of a file of lumen-os (https://github.com/Project-Lumen-OS/lumen-os) or
+# made from it by a tool of lumen-os. Lumen OS owns these files: a change goes into lumen-os first and comes back here.
+#   python3 tools/copies.py check ../lumen-os      which copies differ from that checkout
+#   python3 tools/copies.py update ../lumen-os     take its files (all rows "copy"), or only some: update ../lumen-os src/org/lumen/report
+# copy: the files that are here, each from the same name in the folder of lumen-os. A file that a newer copy needs and that is
+#       not here yet is added by hand.
+# made: written by the command, started in the checkout of lumen-os. HERE stands for this repository.
+# here	kind	in lumen-os	what
+src/org/lumen/about	copy	apps/core/lumen-about/src/org/lumen/about	the rows of the card Firmware versions, the same as on the About page of Lumen OS
+res/values/lumen_strings_about.xml	copy	apps/core/lumen-about/res/values/lumen_strings_about.xml	their texts
+res/values-ru/lumen_strings_about.xml	copy	apps/core/lumen-about/res/values-ru/lumen_strings_about.xml	their texts
+src/org/lumen/contrib	copy	apps/core/lumen-contrib/src/org/lumen/contrib	the client of the Sparks card
+src/org/lumen/download	copy	apps/core/lumen-download/src/org/lumen/download	the download over several connections, one with the updater
+src/org/lumen/icons	copy	apps/core/lumen-icons/src/org/lumen/icons	the icon set: classes
+res/color	copy	apps/core/lumen-icons/res/color	the icon set: colours
+res/drawable/lumen_ic_*.xml	copy	apps/core/lumen-icons/res/drawable	the icon set: pictures
+src/org/lumen/qr	copy	apps/core/lumen-qr/src/org/lumen/qr	the QR code
+src/org/lumen/report	copy	apps/core/lumen-report/src/org/lumen/report	what a report leaves out, and its upload in parts
+src/org/lumen/snapshot	copy	apps/core/lumen-snapshot/src/org/lumen/snapshot	what a system update has left behind
+assets/lumen_carry.sh	copy	vendors/xgimi/image/lumen_carry.sh	takes the picture settings along, the same script as in the image
+assets/index/index.x509.pem	copy	apps/core/lumen-about/assets/lumen_about/index.x509.pem	the certificate of the signed catalog
+test/fixtures/catalog-v3.json	made	python3 HERE/tools/test_catalog.py . HERE/test/fixtures/catalog-v3.json	the catalog of the recorded releases for the tests
+README.md, README.ru.md: the table of projectors	made	python3 tools/release/models_table.py HERE/README.md HERE/README.ru.md	from the published catalog
+LICENSE, LICENSES, NOTICE, TRADEMARKS.md, THIRD_PARTY_NOTICES.md, the licence part of the README files	made	python3 -B release/ota/licences.py root HERE --kind lumen-installer --from .	the licence texts
