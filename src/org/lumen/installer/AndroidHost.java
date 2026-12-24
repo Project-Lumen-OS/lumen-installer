@@ -61,6 +61,10 @@ final class AndroidHost implements Host {
 
     AndroidHost(Context c) { this.c = c.getApplicationContext(); }
 
+    /** lumen-privacy NoContact, the one reading every Lumen client shares (Settings.Global lumen_no_contact; unreadable
+     *  = on). A stock system has no such setting: off. */
+    @Override public boolean noContact() { return org.lumen.privacy.NoContact.on(c); }
+
     @Override public Map<String, String> props() {
         try {
             Process p = new ProcessBuilder("/system/bin/getprop").redirectErrorStream(true).start();

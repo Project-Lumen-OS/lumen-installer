@@ -46,6 +46,9 @@ final class AndroidHost implements Host {
 
     @Override public File workDir() { return c.getFilesDir(); }
 
+    /** a stock system: no "No contact with Lumen servers" setting there */
+    @Override public boolean noContact() { return false; }
+
     @Override public long freeBytes(File dir) { return 40L << 30; }
 
     @Override public Root.Result root(Root.Job job, LineSink sink, long timeoutMs) throws IOException {

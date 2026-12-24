@@ -143,6 +143,7 @@
     <string name="msg_catalog_old">Этот список сборок Lumen OS устарел (%1$s). У приложения уже есть более новый (%2$s). Ничего не изменилось.</string>
     <string name="msg_catalog_note">%1$s</string>
     <string name="msg_catalog_offline">Сейчас нет интернета. Приложение показывает список сборок, сохранённый %1$s.</string>
+    <string name="msg_no_contact">В настройках системы включено «Без связи с серверами Lumen». Приложение ничего не запрашивает, не скачивает и не отправляет.</string>
     <string name="msg_no_build">Для этого проектора пока нет Lumen OS (%1$s). Новые сборки появляются здесь: %2$s</string>
     <string name="msg_catalog_mismatch">Выпуск Lumen OS не совпадает со списком сборок (%1$s). Ничего не скачано.</string>
     <string name="opt_version_stable">Версия: стабильная %1$s</string>
@@ -186,4 +187,6 @@
         <item quantity="many">Осталось около %d минут</item>
         <item quantity="other">Осталось около %d минуты</item>
     </plurals>
+    <string name="stats_toggle">Отправлять анонимную статистику</string>
+    <string name="stats_hint">Модель, версия Lumen OS и код из 4 знаков, сделанный из серийного номера: обратно в номер он не превращается. Lumen OS Live и установленная система сохранят этот выбор.</string>
 </resources>

@@ -57,6 +57,8 @@ public class WorkService extends Service {
             // the language the app's own texts resolved to (a language the app is not fully translated into reads
             // English), so a catalog note never mixes into a screen of another language
             cfg.lang = app.getString(R.string.ui_lang);
+            // a release build sends the stock system info only to Lumen names, whatever a property of the unit says
+            cfg.debugBuild = (app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
             try {
                 cfg.appVersion = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName;
             } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException ignored) {

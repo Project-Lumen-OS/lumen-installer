@@ -149,6 +149,7 @@
     <string name="msg_catalog_old">This list of Lumen OS builds is out of date (%1$s). This app already has a newer one (%2$s). Nothing was changed.</string>
     <string name="msg_catalog_note">%1$s</string>
     <string name="msg_catalog_offline">No internet connection right now. This app shows the list of builds it saved on %1$s.</string>
+    <string name="msg_no_contact">No contact with Lumen servers is on in the settings of this system. This app asks, downloads and sends nothing.</string>
     <string name="msg_no_build">There is no Lumen OS for this projector yet (%1$s). New builds appear here: %2$s</string>
     <string name="msg_catalog_mismatch">The Lumen OS release does not match the list of builds (%1$s). Nothing was downloaded.</string>
     <string name="opt_version_stable">Version: Stable %1$s</string>
@@ -190,4 +191,6 @@
         <item quantity="one">About %d minute left</item>
         <item quantity="other">About %d minutes left</item>
     </plurals>
+    <string name="stats_toggle">Send anonymous statistics</string>
+    <string name="stats_hint">The model, the Lumen OS version and a 4-character code made from the serial that cannot be turned back into it. Lumen OS Live and the installed system keep this choice.</string>
 </resources>

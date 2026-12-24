@@ -43,6 +43,15 @@ final class FakeProjector implements Host {
     final String script;
     /** the shell the root script runs under, also the sh its table commands get (the stock sh is mksh) */
     String shell = "/bin/sh";
+    /** "No contact with Lumen servers" of this system (Host.noContact); noContactFails: reading it throws */
+    volatile boolean noContact, noContactFails;
+    /** called with each root job's action before it runs (a test turns a switch on mid-task) */
+    java.util.function.Consumer<String> onRoot;
+
+    @Override public boolean noContact() {
+        if (noContactFails) throw new IllegalStateException("the setting cannot be read");
+        return noContact;
+    }
 
     FakeProjector(File base, String script) throws IOException {
         this.script = script;
@@ -235,6 +244,7 @@ final class FakeProjector implements Host {
     String lastConf = "";
 
     @Override public Root.Result root(Root.Job job, LineSink sink, long timeoutMs) throws IOException {
+        if (onRoot != null) onRoot.accept(job.action);
         rootActions.add(job.action);
         routes.add(job.route == null ? "none" : job.route.route);
         lastConf = job.conf();

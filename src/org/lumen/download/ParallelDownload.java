@@ -37,8 +37,79 @@ public final class ParallelDownload {
     public interface Opener {
         HttpURLConnection open(String url) throws IOException;
 
-        /** Where a redirect may lead. */
+        /**
+         * Where a connection may go: asked by {@link #request} right before EVERY connection it opens (the first
+         * address, each redirect hop, each range, each retry), so a switch that went on after an address was resolved
+         * (the size probe's CDN link) still stops the next connection.
+         */
         default boolean allowed(URL u) { return "https".equals(u.getProtocol()); }
+    }
+
+    /** The opener refused an address (a "no contact" switch that went on, another scheme or host): never retried. */
+    public static final class Refused extends IOException {
+        Refused(String why) { super(why); }
+    }
+
+    /** Redirects followed by hand (an opener that turns the automatic ones off): the most hops of one request. */
+    static final int MAX_HOPS = 5;
+
+    /**
+     * The one request of every download step (the size probe, each range, a small file, a catalog): opens url with
+     * the opener, lets setup add the headers and reads the answer. Every connection, the first one too, goes through
+     * opener.allowed first: this is the one point where the switch is asked, whoever calls. Redirects (301, 302, 303,
+     * 307, 308) are never left to the JDK, whatever the opener asked for: they are followed here, by hand, at most
+     * MAX_HOPS times, and the next address goes through opener.allowed and then opener.open before any connection to
+     * it, so what the opener refuses (a "no contact" switch that went on, another scheme or host) is never contacted.
+     * Returns the connection of the final answer (its response code is read; the caller disconnects it); a connection
+     * of a hop that was left is disconnected here. track (may be null) holds every connection while it is open, so an
+     * abort can cut it.
+     */
+    public static HttpURLConnection request(Opener o, String url, Consumer<HttpURLConnection> setup,
+            Set<HttpURLConnection> track) throws IOException {
+        return request(o, url, setup, null, track);
+    }
+
+    /**
+     * {@link #request} where {@code first} (may be null) is applied to the first connection only, never to a
+     * redirect hop: a credential (an API key, a token) stays with the address it was given for.
+     */
+    public static HttpURLConnection request(Opener o, String url, Consumer<HttpURLConnection> setup,
+            Consumer<HttpURLConnection> first, Set<HttpURLConnection> track) throws IOException {
+        String at = url;
+        for (int hop = 0; ; hop++) {
+            URL u = new URL(at);
+            if (!o.allowed(u)) {
+                throw new Refused((hop > 0 ? "redirected off https: " : "https".equals(u.getProtocol()) ? "not allowed: " : "not https: ") + at);
+            }
+            HttpURLConnection c = o.open(at);
+            c.setInstanceFollowRedirects(false);
+            if (track != null) track.add(c);
+            boolean answered = false;
+            try {
+                setup.accept(c);
+                if (hop == 0 && first != null) first.accept(c);
+                int code = c.getResponseCode();
+                String loc = c.getHeaderField("Location");
+                boolean redirect = code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+                if (!redirect || loc == null || loc.isEmpty()) {
+                    answered = true;
+                    return c;
+                }
+                if (hop >= MAX_HOPS) throw new IOException("too many redirects: " + url);
+                URL next;
+                try {
+                    next = new URL(c.getURL(), loc);
+                } catch (java.net.MalformedURLException e) {
+                    throw new IOException("bad redirect: " + e.getMessage());
+                }
+                at = next.toString();
+            } finally {
+                if (!answered) {
+                    if (track != null) track.remove(c);
+                    c.disconnect();
+                }
+            }
+        }
     }
 
     public interface Progress {
@@ -197,12 +268,9 @@ public final class ParallelDownload {
     }
 
     private Probe probeOnce(String url, Set<HttpURLConnection> track) throws IOException {
-        HttpURLConnection c = opener.open(url);
-        if (track != null) track.add(c);
+        HttpURLConnection c = request(opener, url, x -> x.setRequestProperty("Range", "bytes=0-0"), track);
         try {
-            c.setRequestProperty("Range", "bytes=0-0");
             int code = c.getResponseCode();
-            if (!opener.allowed(c.getURL())) throw new IOException("redirected off https");
             String etag = c.getHeaderField("ETag");
             etag = etag == null ? "" : etag;
             if (code == 206) {
@@ -359,7 +427,7 @@ public final class ParallelDownload {
                     fails = 0;
                 } catch (IOException e) {
                     if (abort) return;
-                    boolean fatal = !ranges || e instanceof RangeLost
+                    boolean fatal = !ranges || e instanceof RangeLost || e instanceof Refused
                             || e instanceof HttpError && gone(((HttpError) e).code);
                     if (fatal) {
                         if (failure == null) failure = e;
@@ -380,16 +448,16 @@ public final class ParallelDownload {
 
         private void fetch(Segments.Seg s, byte[] buf) throws IOException {
             int gen = urlGen;
-            HttpURLConnection c = opener.open(url);
-            open.add(c);
+            if (abort) return;
+            HttpURLConnection c = request(opener, url, x -> {
+                if (ranges) {
+                    x.setRequestProperty("Range", "bytes=" + s.pos + "-" + (s.end - 1));
+                    if (!etag.isEmpty() && !etag.startsWith("W/")) x.setRequestProperty("If-Range", etag);
+                }
+            }, open);
             try {
                 if (abort) return;
-                if (ranges) {
-                    c.setRequestProperty("Range", "bytes=" + s.pos + "-" + (s.end - 1));
-                    if (!etag.isEmpty() && !etag.startsWith("W/")) c.setRequestProperty("If-Range", etag);
-                }
                 int code = c.getResponseCode();
-                if (!opener.allowed(c.getURL())) throw new IOException("redirected off https");
                 if (ranges && code == 200) throw new RangeLost("the server sent the whole file to a range request");
                 if (code != (ranges ? 206 : 200)) {
                     if (ranges && code / 100 == 4) {

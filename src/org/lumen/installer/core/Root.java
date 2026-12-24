@@ -24,7 +24,7 @@ public final class Root {
     public static final String[] ACTIONS = { "probe", "install", "replace", "next", "enable", "remove", "reboot", "dump" };
     public static final String[] KEYS = { "IMG", "TAIL", "IMG_SIZE", "TAIL_SIZE", "TOTAL", "USERDATA", "IMG_SHA",
                                           "TAIL_SHA", "NEED_KIB", "MODEL", "MODEL_PROP", "PRODUCT_PROP", "CONFIG_FILE",
-                                          "SETTINGS_PKG", "SHOW" };
+                                          "SETTINGS_PKG", "SHOW", "STATS" };
 
     public static final class Job {
         public final String action, nonce;

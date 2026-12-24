@@ -24,6 +24,12 @@ public interface Host {
 
     interface LineSink { void line(String s); }
 
+    /** The switch "No contact with Lumen servers" of the system this app runs on (lumen-privacy NoContact: the one
+     *  setting Settings.Global lumen_no_contact that every Lumen client reads; a setting that cannot be read counts as
+     *  on). An installed Lumen OS and Lumen OS Live have the row; a stock system has no such setting and reads off.
+     *  No default: every host says it (Engine.noContact). */
+    boolean noContact();
+
     /** An app: its package, version code and signing certificates (sha256 of each, sorted, joined by commas). */
     final class App {
         public final String pkg, signers;

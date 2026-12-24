@@ -4,7 +4,7 @@ package org.lumen.contrib;
 import java.util.Collection;
 
 /** What the Sparks card shows and whether the report button leads, from what the app kept and what the base said.
- *  The base wins when it answered (it knows the projector by its serial hash, also after a reinstall of the app), else
+ *  The base wins when it answered (it knows the sender by its key, ContribBody.idHash of the app's report install id), else
  *  the app's own kept answers. A code still to take comes first, then a Spark already taken, then the offer to send
  *  a report while this firmware is new to the base and none went from this projector. One code per projector: the
  *  base answers every repeat (another report, a retry, a reinstalled app) with the oldest code still to take, and the

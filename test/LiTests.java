@@ -492,7 +492,40 @@ public final class LiTests {
         c.avbKey = AVB;
         c.avbSalt = SALT;
         c.rebootWaitMs = 300;
+        // the statistics ping before the restart into Lumen OS Live goes to this host only (PingSink), never out
+        c.statsUrls = new String[] { PingSink.url() };
         return c;
+    }
+
+    /** The statistics server of the tests: takes every ping body, answers 204 (Engine.livePing, LivePing). */
+    static final class PingSink {
+        static final List<String> BODIES = Collections.synchronizedList(new ArrayList<>());
+        static com.sun.net.httpserver.HttpServer srv;
+
+        static synchronized String url() {
+            try {
+                if (srv == null) {
+                    srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+                    srv.createContext("/lumen/v1/ping", ex -> {
+                        BODIES.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                        ex.sendResponseHeaders(204, -1);
+                        ex.close();
+                    });
+                    srv.start();
+                }
+                return "http://127.0.0.1:" + srv.getAddress().getPort() + "/lumen/v1/ping";
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        static List<String> take() {
+            synchronized (BODIES) {
+                List<String> l = new ArrayList<>(BODIES);
+                BODIES.clear();
+                return l;
+            }
+        }
     }
 
     static FakeProjector projector(String name, String model) throws Exception {
@@ -602,6 +635,7 @@ public final class LiTests {
         scriptTests();
         flowTests();
         appUpdateTests();
+        noContactTests();
         versionsTests();
         String real = System.getenv("LI_REAL_IMAGE");
         if (real != null && !real.isEmpty()) realImageTest(new File(real), System.getenv().getOrDefault("LI_REAL_MODEL", "G0155"),
@@ -801,6 +835,376 @@ public final class LiTests {
             case PART_FIRMWARE: return "%1$s, firmware %2$s";
             default: return t.name();
         }
+    }
+
+    // =========================================================================================== no contact
+    /** One local receiver for every Lumen endpoint of these tests that is not the fake GitHub (the statistics ping, the
+     *  stock system info, the Sparks board): takes a request on any path, notes it and answers 503. */
+    static final class Receiver {
+        final com.sun.net.httpserver.HttpServer srv;
+        final List<String> hits = Collections.synchronizedList(new ArrayList<>());
+
+        Receiver() throws IOException {
+            srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            srv.createContext("/", ex -> {
+                ex.getRequestBody().readAllBytes();
+                hits.add(ex.getRequestMethod() + " " + ex.getRequestURI());
+                ex.sendResponseHeaders(503, -1);
+                ex.close();
+            });
+            srv.start();
+        }
+
+        String base() { return "http://127.0.0.1:" + srv.getAddress().getPort(); }
+
+        void stop() { srv.stop(0); }
+    }
+
+    /** A local server that answers a redirect to `to` (200 "ok" when there is none): counts its requests, may run a hook first. */
+    static final class Hop {
+        final com.sun.net.httpserver.HttpServer srv;
+        final java.util.concurrent.atomic.AtomicInteger hits = new java.util.concurrent.atomic.AtomicInteger();
+        volatile String to;
+        volatile Runnable before;
+
+        Hop() throws IOException {
+            srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            srv.createContext("/", ex -> {
+                hits.incrementAndGet();
+                ex.getRequestBody().readAllBytes();
+                Runnable b = before;
+                if (b != null) b.run();
+                String t = to;
+                if (t != null) {
+                    ex.getResponseHeaders().add("Location", t);
+                    ex.sendResponseHeaders(302, -1);
+                } else {
+                    ex.sendResponseHeaders(200, 2);
+                    ex.getResponseBody().write(new byte[] { 'o', 'k' });
+                }
+                ex.close();
+            });
+            srv.start();
+        }
+
+        int port() { return srv.getAddress().getPort(); }
+
+        String url() { return "http://127.0.0.1:" + port() + "/f"; }
+
+        void reset() { hits.set(0); to = null; before = null; }
+
+        void stop() { srv.stop(0); }
+    }
+
+    /** The Sparks client's calls over plain http to the receiver (the app's HttpTransport takes https only). */
+    static final class LocalTransport implements org.lumen.contrib.Transport {
+        @Override public org.lumen.contrib.Reply get(String url) throws IOException { return call(url, null, null); }
+
+        @Override public org.lumen.contrib.Reply post(String url, byte[] body, Map<String, String> h) throws IOException {
+            return call(url, body, h);
+        }
+
+        static org.lumen.contrib.Reply call(String url, byte[] body, Map<String, String> h) throws IOException {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            try {
+                if (h != null) for (Map.Entry<String, String> en : h.entrySet()) c.setRequestProperty(en.getKey(), en.getValue());
+                if (body != null) {
+                    c.setRequestMethod("POST");
+                    c.setDoOutput(true);
+                    try (java.io.OutputStream o = c.getOutputStream()) { o.write(body); }
+                }
+                return new org.lumen.contrib.Reply(c.getResponseCode(), "{}");
+            } finally {
+                c.disconnect();
+            }
+        }
+    }
+
+    static final org.lumen.contrib.Signer TEST_SIGNER = new org.lumen.contrib.Signer() {
+        @Override public byte[] publicKey() { return new byte[32]; }
+        @Override public byte[] sign(byte[] body) { return new byte[64]; }
+    };
+
+    /** the engine's config of these tests: statistics and reports to the receiver */
+    static Engine.Config ncCfg(Receiver rc) {
+        Engine.Config c = cfg();
+        c.statsUrls = new String[] { rc.base() + "/lumen/v1/ping" };
+        c.dumpUrls = Arrays.asList(rc.base() + "/lumen/v1/report");
+        return c;
+    }
+
+    /** the Sparks card's three calls (ContribCard: pair, earn, mine) through its gate over this engine's switch */
+    static void sparks(Engine e, Receiver rc, String model, String version) {
+        org.lumen.contrib.Contrib k = new org.lumen.contrib.Contrib(rc.base(),
+                new org.lumen.installer.NoContactTransport(new LocalTransport(), e::noContact), TEST_SIGNER);
+        long now = System.currentTimeMillis() / 1000;
+        k.pair(model, version);
+        k.send(org.lumen.contrib.Kind.INSTALL, model, version, e.reportInstallId(), "", now);
+        k.mine(model, version, e.reportInstallId(), now);
+    }
+
+    /** a trial of ours recorded (the restart's statistics ping and the trial tasks have something to act on) */
+    static void ourTrial(FakeProjector fp, String model, String version) throws IOException {
+        writeTree(new File(fp.files, "state.properties"), "trial.model=" + model + "\ntrial.version=" + version + "\n");
+    }
+
+    /** Every task of the app (WorkService: CATALOG, PREPARE, START, REPLACE_KEEP, REPLACE, NEXT, AGAIN, RESTART, DUMP,
+     *  APP_UPDATE, REMOVE) and the Sparks card, each on a fresh engine as the app runs them; the last engine. */
+    static Engine everyTask(FakeProjector fp, Receiver rc, Rec r, String model, String version) {
+        java.util.function.Supplier<Engine> en = () -> new Engine(fp, ncCfg(rc), r);
+        Engine e = en.get();
+        e.detect(); e.refreshCatalog(); e.detect(); e.staleNote();
+        en.get().prepareAll();
+        en.get().startNewest();
+        en.get().replaceTrial(false);
+        en.get().replaceTrial(true);
+        en.get().liveNext("org.lumen.installer/org.lumen.installer.MainActivity");
+        en.get().enableAgain();
+        en.get().reboot();
+        Engine d = en.get();
+        d.detect();
+        d.dump();
+        en.get().updateApp();
+        sparks(e, rc, model, version);
+        en.get().removeTrial();
+        return e;
+    }
+
+    static void noContactTests() throws Exception {
+        test("no contact: with \"No contact with Lumen servers\" on, an installed Lumen OS, Lumen OS Live and a stock system get not one request from any task of the app (catalog, images, app update, statistics, stock system info, Sparks), and the screen says why", () -> {
+            resetServer();
+            publish(HB(), IMG_PLAIN, new Pub());
+            publishApp("G0111", FakeProjector.fakeApk(UPD, 2, SIGNER), 2, null, B56);
+            FakeProjector lumen = lumenUnit("nc_lumen", "G0111", "1.0.10-beta6", 1, SIGNER);
+            FakeProjector live = projector("nc_live", "G0130");
+            live.props.put("ro.gsid.image_running", "1");
+            FakeProjector stock = projector("nc_stock", "G0130");
+            Object[][] units = { { "installed Lumen OS", lumen, "G0111", "1.0.10-beta6" }, { "Lumen OS Live", live, "G0130", "1.0.9" },
+                    { "stock", stock, "G0130", "1.0.9" } };
+            for (Object[] u : units) {
+                FakeProjector fp = (FakeProjector) u[1];
+                fp.noContact = true;
+                ourTrial(fp, (String) u[2], (String) u[3]);
+                Receiver rc = new Receiver();
+                try {
+                    resetRequests();
+                    Rec r = new Rec();
+                    Engine e = everyTask(fp, rc, r, (String) u[2], (String) u[3]);
+                    check(requests().isEmpty(), u[0] + ": GitHub asked: " + requests());
+                    check(rc.hits.isEmpty(), u[0] + ": statistics, report or Sparks asked: " + rc.hits);
+                    check(fp.installs.isEmpty() && !fp.calls().contains("gsi_tool install"), u[0] + ": installed " + fp.installs);
+                    check(r.has(Msg.NO_CONTACT), u[0] + ": the screen does not say why: " + r.msgs);
+                    check(!fp.rootActions.contains("dump") && !r.has(Msg.DUMP_COLLECTING),
+                            u[0] + ": the stock system info was collected: " + fp.rootActions + " " + r.msgs);
+                    Engine.Detection d = e.detect();
+                    check(d.noContact && !Engine.dumpAllowed(d), u[0] + ": the Send button is offered");
+                } finally {
+                    rc.stop();
+                }
+            }
+            Engine.Detection ld = engine(lumen, new Rec()).detect();
+            check(ld.verdict == Msg.ALREADY_LUMEN || ld.verdict == Msg.APP_UPDATE_OFFERED, "installed Lumen OS: " + ld.verdict);
+            check(engine(live, new Rec()).detect().verdict == Msg.IN_TRIAL, "Lumen OS Live: in the trial");
+        });
+        test("no contact: the same tasks with the switch off do reach the fake GitHub and the receiver (the counts above can see a request)", () -> {
+            resetServer();
+            publish(HB(), IMG_PLAIN, new Pub());
+            FakeProjector fp = projector("nc_off", "G0130");
+            ourTrial(fp, "G0130", "1.0.9");
+            Receiver rc = new Receiver();
+            try {
+                resetRequests();
+                Engine e = new Engine(fp, ncCfg(rc), new Rec());
+                check(e.refreshCatalog() && !requests().isEmpty(), "catalog: " + requests());
+                e.reboot();
+                check(rc.hits.stream().anyMatch(h -> h.startsWith("POST /lumen/v1/ping")), "the statistics ping: " + rc.hits);
+                sparks(e, rc, "G0130", "v6.16.24");
+                check(rc.hits.stream().filter(h -> h.contains("/v1/pair") || h.contains("/v1/earn") || h.contains("/v1/mine")).count() == 3,
+                        "the Sparks calls: " + rc.hits);
+                Engine d = new Engine(fp, ncCfg(rc), new Rec());
+                d.detect();
+                d.dump();
+                check(rc.hits.stream().anyMatch(h -> h.contains("/lumen/v1/report")), "the stock system info: " + rc.hits);
+            } finally {
+                rc.stop();
+            }
+        });
+        test("no contact: turned on after the check, the download asks nothing; a switch that cannot be read counts as on", () -> {
+            resetServer();
+            publish(HB(), IMG_PLAIN, new Pub());
+            FakeProjector fp = projector("nc_mid", "G0130");
+            Rec r = new Rec();
+            Engine e = engine(fp, r);
+            check(e.check(), "check: " + r);
+            fp.noContact = true;
+            resetRequests();
+            check(!e.download() && requests().isEmpty(), "download after the switch went on: " + requests());
+            check(!new org.lumen.installer.core.Http(true, () -> true).allowed(new java.net.URL(catalogUrl())), "Http allows a request with the switch on");
+            try {
+                new org.lumen.installer.core.Http(true, () -> true).open(catalogUrl()).disconnect();
+                check(false, "Http opens a connection with the switch on");
+            } catch (IOException x) {
+                check(String.valueOf(x.getMessage()).startsWith("no contact with Lumen servers: "), "Http open: " + x);
+            }
+            // turned on while the stock system info is collected (its root job): kept, nothing sent
+            FakeProjector dp = projector("nc_dump_mid", "G0130");
+            Receiver rc = new Receiver();
+            try {
+                dp.onRoot = a -> { if ("dump".equals(a)) dp.noContact = true; };
+                Rec rd = new Rec();
+                Engine ed = new Engine(dp, ncCfg(rc), rd);
+                ed.detect();
+                check(!ed.dump() && dp.rootActions.contains("dump") && rc.hits.isEmpty() && rd.has(Msg.NO_CONTACT),
+                        "dump, switch on during the collection: " + rc.hits + " " + rd);
+                // the statistics ping asks the switch itself (LivePing): on = no address is tried
+                check(!org.lumen.installer.core.LivePing.send(new String[] { rc.base() + "/lumen/v1/ping" }, "live_prepare", "0000", "G0130", "1.0.9", true, () -> true)
+                        && rc.hits.isEmpty(), "LivePing with the switch on: " + rc.hits);
+            } finally {
+                rc.stop();
+            }
+            FakeProjector bad = projector("nc_unreadable", "G0130");
+            bad.noContactFails = true;
+            resetRequests();
+            Rec rb = new Rec();
+            Engine eb = engine(bad, rb);
+            check(eb.noContact() && !eb.refreshCatalog() && !eb.check() && requests().isEmpty() && rb.has(Msg.NO_CONTACT),
+                    "unreadable: " + rb + " " + requests());
+            // the job carries no statistics into Lumen OS Live while the switch is on
+            check("0".equals(eb.statsJob()) && eb.statsOn(), "the statistics of the next system");
+        });
+        test("no contact: a redirect is a request of its own: the switch on before it, the second server gets nothing; another host or scheme is refused; five hops at most; with the switch off the redirect is followed", () -> {
+            Hop a = new Hop(), b = new Hop();
+            java.util.concurrent.atomic.AtomicBoolean on = new java.util.concurrent.atomic.AtomicBoolean();
+            org.lumen.installer.core.Http http = new org.lumen.installer.core.Http(true, on::get);
+            try {
+                // control: the switch off, the redirect is followed (fetch and size)
+                a.to = b.url();
+                check("ok".equals(Bytes.utf8(http.fetch(a.url(), 64))) && a.hits.get() == 1 && b.hits.get() == 1, "followed: " + a.hits + " " + b.hits);
+                check(http.size(a.url()) == 2 && b.hits.get() == 2, "size followed: " + b.hits);
+                // the switch goes on while the first server answers: the second one is never asked
+                for (int way = 0; way < 2; way++) {
+                    a.reset(); b.reset(); on.set(false);
+                    a.to = b.url();
+                    a.before = () -> on.set(true);
+                    try {
+                        if (way == 0) http.fetch(a.url(), 64); else http.size(a.url());
+                        check(false, "the redirect was followed with the switch on");
+                    } catch (IOException x) {
+                        check(String.valueOf(x.getMessage()).contains("redirected off https") || String.valueOf(x.getMessage()).contains("no contact"), "refused: " + x);
+                    }
+                    check(a.hits.get() == 1 && b.hits.get() == 0, "switch on before the 302 (" + (way == 0 ? "fetch" : "size") + "): first " + a.hits + ", second " + b.hits);
+                }
+                on.set(false);
+                // another host (localhost is not 127.0.0.1) and another scheme: refused before any connection
+                for (String to : new String[] { "http://localhost:" + b.port() + "/f", "file:///etc/hostname", "https://127.0.0.1:" + b.port() + "/f", "ftp://127.0.0.1/f" }) {
+                    a.reset(); b.reset();
+                    a.to = to;
+                    try {
+                        http.fetch(a.url(), 64);
+                        check(false, "followed to " + to);
+                    } catch (IOException x) {
+                        check(true, "");
+                    }
+                    check(b.hits.get() == 0 && a.hits.get() == 1, "redirect to " + to + ": the target got " + b.hits);
+                }
+                // a loop: the sixth answer is not followed
+                a.reset();
+                a.to = a.url();
+                try {
+                    http.fetch(a.url(), 64);
+                    check(false, "a loop was followed");
+                } catch (IOException x) {
+                    check(String.valueOf(x.getMessage()).startsWith("too many redirects") && a.hits.get() == 6, "loop: " + x + " " + a.hits);
+                }
+                // the engine's catalog request: the switch goes on while the catalog server answers
+                a.reset(); b.reset();
+                FakeProjector fp = projector("nc_redirect", "G0130");
+                Engine.Config c = cfg();
+                c.catalogUrl = a.url();
+                c.retries = 0;
+                a.to = b.url();
+                a.before = () -> fp.noContact = true;
+                Rec r = new Rec();
+                check(!new Engine(fp, c, r).refreshCatalog() && b.hits.get() == 0 && a.hits.get() == 1, "catalog: " + r.msgs + " " + a.hits + " " + b.hits);
+            } finally {
+                a.stop();
+                b.stop();
+            }
+        });
+        test("no contact: turned on while the stock system info goes out: not one more request (the state query, the parts, the retries), the zip stays and the next press with the switch off goes on", () -> {
+            resetServer();
+            FakeProjector fp = projector("nc_upload", "G0130");
+            PartSrv ps = new PartSrv();
+            try {
+                Engine.Config c = cfg();
+                c.dumpUrls = Arrays.asList(ps.url());
+                ps.onRequest = () -> fp.noContact = true;   // the switch goes on at the first request (the state query)
+                Rec r = new Rec();
+                Engine e = new Engine(fp, c, r);
+                e.detect();
+                check(!e.dump(), "dump went on: " + r.msgs);
+                check(ps.asked.get() == 1 && ps.parts == 0, "requests after the switch: " + ps.asked + " asked, " + ps.parts + " parts");
+                check(r.has(Msg.NO_CONTACT) && !r.has(Msg.DUMP_FAILED) && !r.has(Msg.DUMP_SENT), "the screen: " + r.msgs);
+                // kept: the next press with the switch off finds the zip and its upload and sends it
+                fp.noContact = false;
+                ps.onRequest = null;
+                Rec r2 = new Rec();
+                Engine e2 = new Engine(fp, c, r2);
+                e2.detect();
+                check(e2.dump() && r2.has(Msg.DUMP_RESUMING) && r2.has(Msg.DUMP_SENT) && !r2.has(Msg.DUMP_COLLECTING) && ps.parts >= 1, "resumed: " + r2.msgs + " " + ps.parts);
+            } finally {
+                ps.stop();
+            }
+        });
+        test("no contact: a prepared and verified image starts with the switch on and no request at all, also when the kept catalog names a newer build; an image that is not held is never fetched", () -> {
+            resetServer();
+            publish(HB(), IMG_PLAIN, ver("1.0.9"));
+            FakeProjector fp = projector("nc_start", "G0130");
+            Rec r = new Rec();
+            check(engine(fp, r).prepareAll(), "prepare: " + r);
+            fp.noContact = true;
+            resetRequests();
+            Rec r2 = new Rec();
+            check(engine(fp, r2).startNewest() && fp.calls().contains("gsi_tool install") && requests().isEmpty(), "start: " + r2.msgs + " " + requests());
+            // the kept catalog already names a newer build: the prepared one still starts, nothing is asked
+            resetServer();
+            publish(HB(), IMG_PLAIN, ver("1.0.9"));
+            FakeProjector fo = projector("nc_start_newer", "G0130");
+            check(engine(fo, new Rec()).prepareAll(), "prepare");
+            serial(100);
+            publish(HB(), IMG_HANDOVER, ver("1.0.10"));
+            check(engine(fo, new Rec()).refreshCatalog(), "the newer catalog kept");
+            fo.noContact = true;
+            resetRequests();
+            Rec r3 = new Rec();
+            check(engine(fo, r3).startNewest() && fo.calls().contains("gsi_tool install") && requests().isEmpty(), "start, newer kept: " + r3.msgs + " " + requests());
+            // a kept catalog but no image of this app: nothing is downloaded, nothing starts
+            resetServer();
+            publish(HB(), IMG_PLAIN, ver("1.0.9"));
+            FakeProjector fn = projector("nc_start_none", "G0130");
+            check(engine(fn, new Rec()).refreshCatalog(), "catalog kept");
+            fn.noContact = true;
+            resetRequests();
+            Rec r4 = new Rec();
+            check(!engine(fn, r4).startNewest() && !fn.calls().contains("gsi_tool install") && requests().isEmpty() && !imageRequested(), "no image: " + r4.msgs + " " + requests());
+            // no catalog kept at all: nothing starts
+            FakeProjector fz = projector("nc_start_nocat", "G0130");
+            fz.noContact = true;
+            resetRequests();
+            check(!engine(fz, new Rec()).startNewest() && requests().isEmpty() && !fz.calls().contains("gsi_tool install"), "no catalog");
+            // the screen offers Start only in the states the engine can start from, and no Replace (a download) while the switch is on
+            String main = new String(Files.readAllBytes(new File(APP, "src/org/lumen/installer/MainActivity.java").toPath()), StandardCharsets.UTF_8);
+            check(main.contains("if (key.equals(\"ready:offline\") && !d.noContact) first = add(R.string.btn_replace"), "MainActivity: no Replace with the switch on");
+        });
+        test("no contact: the app reads the one switch of Lumen Core, the Sparks card asks it before showing and before every call", () -> {
+            String host = new String(Files.readAllBytes(new File(APP, "src/org/lumen/installer/AndroidHost.java").toPath()), StandardCharsets.UTF_8);
+            check(host.contains("@Override public boolean noContact() { return org.lumen.privacy.NoContact.on(c); }"), "AndroidHost reads lumen-privacy NoContact");
+            String card = new String(Files.readAllBytes(new File(APP, "src/org/lumen/installer/ContribCard.java").toPath()), StandardCharsets.UTF_8);
+            check(card.contains("new Contrib(Contrib.BASE, new NoContactTransport(new HttpTransport(), ContribCard::noContact),")
+                    && card.contains("return e == null || e.noContact();")
+                    && card.contains("        if (d.noContact || e.noContact()) {\n"), "ContribCard: gate and early return");
+            check(card.indexOf("if (d.noContact || e.noContact()) {") < card.indexOf("net.execute("), "ContribCard: the switch before any call");
+        });
     }
 
     static void appUpdateTests() throws Exception {
@@ -1380,6 +1784,13 @@ public final class LiTests {
 
     static byte[] concat(byte[] a, byte[] b) { byte[] c = Arrays.copyOf(a, a.length + b.length); System.arraycopy(b, 0, c, a.length, b.length); return c; }
 
+    /** what Engine.dumpUrls answers when the unit's value is taken as it is, no filter on it (the merge base for the unit's
+     *  property; the catalog's list is filtered to Lumen names in every build since the catalog round) */
+    static List<String> legacyDumpUrls(Catalog c, String unit) {
+        String image = c == null ? "" : String.join(" ", org.lumen.report.ReportUrl.ours(c.reports));
+        return unit.isEmpty() && image.isEmpty() ? org.lumen.report.ReportUrl.DEFAULTS : org.lumen.report.ReportUrl.choose(unit, image);
+    }
+
     static byte[] fx(String n) throws IOException { return Files.readAllBytes(new File(APP, "test/fixtures/" + n).toPath()); }
 
     static List<File> files(File f) {
@@ -1483,6 +1894,24 @@ public final class LiTests {
             check(r.done && "saved".equals(r.kv("carry")) && new File(fp.root, "metadata/lumen_carry/xgimidisp.db").isFile(), "store: " + r.kv);
             check(!new File(fp.files, "root/carry.out").exists(), "carry.out left behind");
         });
+        test("script: the statistics choice of the screen goes to /metadata/lumen_choice, only 0 or 1, never a failure", () -> {
+            FakeProjector fp = projector("schoice", "G0111");
+            fp.props.put("ro.vendor.build.fingerprint", "XGIMI/horse_popular/horse_popular:14/UP1A/1.2.64:user/release-keys");
+            Bytes.writeFile(new File(fp.root, "metadata/gsi/dsu/install_status"), Bytes.utf8("ok"));
+            File ch = new File(fp.root, "metadata/lumen_choice");
+            for (String v : new String[] { "0", "1" }) {
+                Root.Result r = script(fp, new Root.Job("enable", Root.newNonce()).put("MODEL", "G0111").put("STATS", v));
+                check(r.done && "saved".equals(r.kv("choice")) && ("LUMEN-CHOICE-V1\nstats=" + v + "\n").equals(Bytes.utf8(Files.readAllBytes(ch.toPath()))),
+                        "stats " + v + ": " + r.kv);
+                check(!new File(fp.root, "metadata/lumen_choice.tmp").exists(), "no temporary file left");
+            }
+            for (String v : new String[] { "", "2", "yes" }) {
+                Root.Job j = new Root.Job("enable", Root.newNonce()).put("MODEL", "G0111");
+                if (!v.isEmpty()) j.put("STATS", v);
+                Root.Result r = script(fp, j);
+                check(r.done && "1".equals(r.kv("armed")) && "none".equals(r.kv("choice")), "stats '" + v + "': " + r.kv);
+            }
+        });
         test("script: job.conf with shell syntax is ignored, not run", () -> {
             FakeProjector fp = projector("sinj", "G0130");
             File rd = new File(fp.files, "root");
@@ -1571,8 +2000,22 @@ public final class LiTests {
             avbVerify(g);
             check(!e.imageFile().exists() && !e.tailFile().exists(), "download not freed after the install");
             check("1.0.9".equals(e.state("trial.version")), "trial not recorded");
+            // the statistics choice of the screen went with the job to Lumen OS Live's first start (lumen-privacy Choice)
+            check("LUMEN-CHOICE-V1\nstats=1\n".equals(Bytes.utf8(Files.readAllBytes(new File(fp.root, "metadata/lumen_choice").toPath()))),
+                    "the choice for Lumen OS Live");
+            PingSink.take();
             e.reboot();   // the fake projector never goes down
             check(matches(fp.calls(), "(?m)^reboot") == 1 && r.last() == Msg.REBOOT_FAILED, "reboot: " + r);
+            // one statistics ping before the restart: the event, the unit of the serial, never the serial
+            List<String> pings = PingSink.take();
+            String unit = org.lumen.privacy.UnitId.of(e.unitSerial);
+            check(pings.size() == 1 && pings.get(0).contains(",\"event\":\"live_prepare\"}") && pings.get(0).contains("\"unit\":\"" + unit + "\"")
+                    && pings.get(0).contains("\"version\":\"1.0.9\"") && pings.get(0).contains("\"trial\":true")
+                    && !pings.get(0).contains("serial") && (e.unitSerial.isEmpty() || !pings.get(0).contains(e.unitSerial)), "the Live ping: " + pings);
+            e.setStatsOn(false);
+            e.reboot();
+            check(PingSink.take().isEmpty() && !e.statsOn(), "statistics off: no ping before the restart");
+            e.setStatsOn(true);
             Rec r2 = new Rec();
             Engine e2 = engine(fp, r2);
             check(!e2.check() && e2.trial == TrialState.OURS && r2.has(Msg.TRIAL_INSTALLED), "second check: " + r2);
@@ -1769,7 +2212,8 @@ public final class LiTests {
                 check(e.dump() && r.argsOf(Msg.DUMP_SENT).equals("LR-DUMP01") && !r.has(Msg.DUMP_NO_ROOT), "sent: " + r);
                 check(fp.rootActions.contains("dump"), "the root dump job ran: " + fp.rootActions);
                 check("dump".equals(ps.heads.get("X-Lumen-Kind")) && "g0111".equals(ps.heads.get("X-Lumen-Model"))
-                        && "SN1234567890X".equals(ps.heads.get("X-Lumen-Serial")) && "v1.2.64".equals(ps.heads.get("X-Lumen-Version")), "headers " + ps.heads);
+                        && org.lumen.privacy.UnitId.of("SN1234567890X").equals(ps.heads.get("X-Lumen-Unit")) && !ps.heads.containsKey("X-Lumen-Serial")
+                        && "v1.2.64".equals(ps.heads.get("X-Lumen-Version")), "headers: the unit, never the serial " + ps.heads);
                 Map<String, byte[]> zb = ps.entries();
                 Map<String, String> z = new java.util.TreeMap<>();
                 for (Map.Entry<String, byte[]> en : zb.entrySet()) if (!en.getKey().endsWith(".apk")) z.put(en.getKey(), Bytes.utf8(en.getValue()));
@@ -2160,7 +2604,18 @@ public final class LiTests {
                 check(e3.dumpUrls(new java.util.HashMap<>()).equals(c.dumpUrls), "the default without a list");
                 Map<String, String> pp = new java.util.HashMap<>();
                 pp.put("persist.lumen.report.url", "https://direct.example:8446/lumen/v1/report");
-                check(e3.dumpUrls(pp).equals(Arrays.asList("https://direct.example:8446/lumen/v1/report")), "the unit's own address");
+                // a release build: a unit's property never sends the info to a name that is not ours
+                check(!c.debugBuild && e3.dumpUrls(pp).equals(c.dumpUrls), "release: a foreign address of the unit is ignored: " + e3.dumpUrls(pp));
+                String lab = "https://lab.lumen-os.net/lumen/v1/report";
+                pp.put("persist.lumen.report.url", " https://direct.example:8446/lumen/v1/report, " + lab + " ");
+                check(e3.dumpUrls(pp).equals(Arrays.asList(lab)), "release: only the unit's Lumen names: " + e3.dumpUrls(pp));
+                pp.put("persist.lumen.report.url", "https://direct.example:8446/lumen/v1/report");
+                c.debugBuild = true;
+                check(e3.dumpUrls(pp).equals(Arrays.asList("https://direct.example:8446/lumen/v1/report")), "debug build: the unit's own address");
+                c.debugBuild = false;
+                String ws = Bytes.utf8(Files.readAllBytes(new File(APP, "src/org/lumen/installer/WorkService.java").toPath()));
+                check(ws.contains("cfg.debugBuild = (app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;"),
+                        "the app sets debugBuild from its own debuggable flag, nothing else");
             } finally {
                 ps.stop();
             }
@@ -2541,6 +2996,92 @@ public final class LiTests {
             Engine e2 = engine(fp, r2);
             check(e2.check() && e2.currentCatalog().serial == s + 200, "newer: " + r2);
             check(Bytes.utf8(Bytes.readFile(new File(fp.files, Engine.CATALOG_NAME), 1 << 20)).contains("\"serial\": " + (s + 200)), "newer not kept");
+        });
+        test("dump: persist.lumen.report.url off (any entry that is no https address) sends nothing in every build type, before the address filter; with the live signed catalogs", () -> {
+            resetServer();
+            long s = servedSerial();
+            FakeProjector fp = projector("reportsoff", "G0130");
+            String ours = "https://stats.lumen-os.net/lumen/v1/report", old = "https://old.example/lumen/v1/report";
+            String lab = "https://lab.lumen-os.net/lumen/v1/report", direct = "https://direct.example:8446/lumen/v1/report";
+            seed(fp, testCatalogJson().replaceFirst("\"serial\": [0-9]+", "\"serial\": " + (s + 100) + ", \"reports\": [\"" + ours + "\", \"" + old + "\"]"));
+            Engine e = engine(fp, new Rec());
+            List<Catalog> cats = new java.util.ArrayList<>();
+            cats.add(null);                       // no catalog kept
+            cats.add(e.currentCatalog());         // the old format, a fixed copy: ours first, then a name that is no Lumen name
+            check(e.currentCatalog().reports.equals(Arrays.asList(ours, old)), "the old two-address format: " + e.currentCatalog().reports);
+            // the new format, a fixed copy: our address alone (the regenerated live catalogs list one)
+            seed(fp, testCatalogJson().replaceFirst("\"serial\": [0-9]+", "\"serial\": " + (s + 101) + ", \"reports\": [\"" + ours + "\"]"));
+            check(e.currentCatalog().reports.equals(Arrays.asList(ours)), "the new one-address format: " + e.currentCatalog().reports);
+            cats.add(e.currentCatalog());
+            // LI_LIVECAT: the three live signed catalogs (catalog.json, catalog-v2.json, catalog-v3.json with their .sig and the
+            // list certificate index.x509.pem), fetched read-only; the signature is verified like the app does
+            String live = System.getenv("LI_LIVECAT");
+            int liveSeen = 0;
+            if (live != null && !live.isEmpty()) {
+                X509Certificate idx = cert(new File(live, "index.x509.pem"));
+                for (String n : new String[] { "catalog.json", "catalog-v2.json", "catalog-v3.json" }) {
+                    Catalog c = Catalog.parse(Files.readAllBytes(new File(live, n).toPath()), Files.readAllBytes(new File(live, n + ".sig").toPath()),
+                            Arrays.asList(idx));
+                    // the live catalogs of before the change list two addresses, the regenerated ones only ours: both are read
+                    check(c.reports.contains(ours) && c.reports.size() >= 1 && c.reports.size() <= 2, n + " lists our report address (and maybe one more): " + c.reports);
+                    cats.add(c);
+                    liveSeen++;
+                }
+                check(liveSeen == 3, "three live catalogs");
+            }
+            String[] bans = { "off", "OFF", " off ", "off,", ",", "https://", "none", "0", "ftp://x", "http://stats.lumen-os.net/lumen/v1/report",
+                    ours + " off", "off " + ours, direct + ",off", ours + " http://x.example/lumen/v1/report" };
+            for (Catalog c : cats) {
+                String what = c == null ? "no catalog" : "catalog " + c.serial + " " + c.reports;
+                for (String v : bans) {
+                    check(legacyDumpUrls(c, v.trim()).isEmpty(), "the merge base read '" + v + "' as off: " + legacyDumpUrls(c, v.trim()));
+                    for (boolean dbg : new boolean[] { false, true }) {
+                        List<String> got = Engine.reportAddresses(c, v, dbg, org.lumen.report.ReportUrl.DEFAULTS);
+                        check(got.isEmpty(), "unit '" + v + "' (debug build " + dbg + ", " + what + ") must send nothing: " + got);
+                    }
+                }
+                // everything else: a debug build answers as the merge base did; a release build only to Lumen names
+                String[] rest = { "", "   ", ours, lab, old, direct, direct + ", " + lab, " " + lab + " ", old + " " + ours };
+                for (String v : rest) {
+                    check(Engine.reportAddresses(c, v, true, org.lumen.report.ReportUrl.DEFAULTS).equals(legacyDumpUrls(c, v.trim())),
+                            "debug build, unit '" + v + "' as before: " + Engine.reportAddresses(c, v, true, org.lumen.report.ReportUrl.DEFAULTS));
+                    List<String> got = Engine.reportAddresses(c, v, false, org.lumen.report.ReportUrl.DEFAULTS);
+                    check(!got.isEmpty() && org.lumen.report.ReportUrl.ours(got).equals(got), "release build, unit '" + v + "' (" + what + ") only Lumen names: " + got);
+                }
+                List<String> fromCatalog = c == null ? org.lumen.report.ReportUrl.DEFAULTS : org.lumen.report.ReportUrl.ours(c.reports);
+                check(fromCatalog.isEmpty() ? true : Engine.reportAddresses(c, "", false, org.lumen.report.ReportUrl.DEFAULTS).equals(fromCatalog),
+                        "release build, no unit address: the catalog's Lumen names " + fromCatalog);
+                check(Engine.reportAddresses(c, " " + direct, false, org.lumen.report.ReportUrl.DEFAULTS).equals(fromCatalog),
+                        "release build, a foreign address of the unit is ignored, the catalog's names stand");
+                check(Engine.reportAddresses(c, ours + ", " + direct, false, org.lumen.report.ReportUrl.DEFAULTS).equals(Arrays.asList(ours)),
+                        "release build: the unit's own Lumen name");
+            }
+            // the engine itself (release build by default): the property of the unit with the kept catalog
+            check(!cfg().debugBuild, "a release build by default");
+            Map<String, String> pp = new java.util.HashMap<>();
+            check(e.dumpUrls(pp).equals(Arrays.asList(ours)), "no property: the catalog's Lumen names: " + e.dumpUrls(pp));
+            for (String v : new String[] { "off", " off ", "" , direct }) {
+                pp.put("persist.lumen.report.url", v);
+                List<String> got = e.dumpUrls(pp);
+                check(v.equals("off") || v.equals(" off ") ? got.isEmpty() : got.equals(Arrays.asList(ours)), "engine, unit '" + v + "': " + got);
+            }
+            if (liveSeen == 0) System.out.println("note: LI_LIVECAT not set, the live catalogs were not read");
+        });
+        test("catalog: of its report list only the names under a Lumen domain are taken, none of them = the app's default", () -> {
+            resetServer();
+            long s = servedSerial();
+            FakeProjector fp = projector("reports", "G0130");
+            String ours = "https://stats.lumen-os.net/lumen/v1/report", old = "https://old.example/lumen/v1/report";
+            seed(fp, testCatalogJson().replaceFirst("\"serial\": [0-9]+", "\"serial\": " + (s + 100)
+                    + ", \"reports\": [\"" + old + "\", \"" + ours + "\"]"));
+            Engine e = engine(fp, new Rec());
+            check(e.currentCatalog().reports.equals(Arrays.asList(old, ours)), "the catalog's list as signed: " + e.currentCatalog().reports);
+            check(e.dumpUrls(new java.util.HashMap<>()).equals(Arrays.asList(ours)), "only ours: " + e.dumpUrls(new java.util.HashMap<>()));
+            seed(fp, testCatalogJson().replaceFirst("\"serial\": [0-9]+", "\"serial\": " + (s + 200) + ", \"reports\": [\"" + old + "\"]"));
+            Engine e2 = engine(fp, new Rec());
+            check(e2.currentCatalog().serial == s + 200 && e2.dumpUrls(new java.util.HashMap<>()).equals(cfg().dumpUrls)
+                    && cfg().dumpUrls.equals(org.lumen.report.ReportUrl.DEFAULTS),
+                    "none of ours: the default " + e2.dumpUrls(new java.util.HashMap<>()));
         });
         test("catalog: the first start downloads it and keeps it; offline with a kept one says its day; offline without one says so", () -> {
             resetServer();
@@ -3397,6 +3938,9 @@ public final class LiTests {
         java.util.TreeMap<Long, Long> ranges;
         String upload, done;
         volatile int parts;
+        /** every request that reached the server (the state queries too), and a hook run at each one before it is answered */
+        final java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        volatile Runnable onRequest;
         volatile boolean limited;
         volatile boolean refuse;
         final java.util.Set<String> ids = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
@@ -3407,11 +3951,14 @@ public final class LiTests {
             srv.createContext("/lumen/v1/report/part", ex -> {
                 com.sun.net.httpserver.Headers h = ex.getRequestHeaders();
                 byte[] body = ex.getRequestBody().readAllBytes();
+                asked.incrementAndGet();
+                Runnable hook = onRequest;
+                if (hook != null) hook.run();
                 boolean query = "1".equals(h.getFirst("X-Lumen-Query"));
                 int code;
                 String ans;
                 synchronized (this) {
-                    for (String k : new String[] { "X-Lumen-Kind", "X-Lumen-Model", "X-Lumen-Serial", "X-Lumen-Version" }) if (h.getFirst(k) != null) heads.put(k, h.getFirst(k));
+                    for (String k : new String[] { "X-Lumen-Kind", "X-Lumen-Model", "X-Lumen-Serial", "X-Lumen-Unit", "X-Lumen-Version" }) if (h.getFirst(k) != null) heads.put(k, h.getFirst(k));
                     String up = h.getFirst("X-Lumen-Upload");
                     long off = Long.parseLong(h.getFirst("X-Lumen-Offset")), total = Long.parseLong(h.getFirst("X-Lumen-Total"));
                     if (!query) { parts++; offs.add(new long[] { parts, off }); }

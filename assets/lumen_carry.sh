@@ -24,6 +24,13 @@
 #           (sha256, size, SQLite header), it is of this model and of this vendor build, and nothing has the database
 #           open. A system with a database of its own keeps it. The copy is deleted after every load.
 #   apply   on Lumen OS, at boot completed: writes the carried Android settings that are still unset, once.
+#   choice  on Lumen OS, init at post-fs-data before any app: the statistics choice the user made before this system
+#           started (2026-12-15, apps/core/lumen-privacy Choice): Lumen OS Live reads /metadata/lumen_choice
+#           (Lumen OS Live's app on the XGIMI system writes it), the installed system reads the 64 bytes at misc +
+#           48 KiB (the permanent install writes them; the recovery wipe clears /data and /metadata, not misc), else
+#           that file. The value becomes persist.lumen.choice.stats, the default of the statistics switch and of
+#           automatic problem reports, so a "no" holds from the first start. Every source read is removed or zeroed:
+#           it is read once. result chosen 0|1 / none.
 #
 # The last line of every run is "result <word> [detail]" (save: saved / none; load: imported / kept / skipped / none;
 # apply: applied / none). load also sets sys.lumen.carry to that word and keeps the last result in /data/lumen_carry;
@@ -35,6 +42,10 @@
 
 DATA=${LC_DATA:-/data}
 METADATA=${LC_METADATA:-/metadata}
+MISC=${LC_MISC:-/dev/block/by-name/misc}
+# the choice block in misc (lumen-privacy Choice.MISC_OFFSET, MISC_SIZE): 64 bytes at 48 KiB = block 768 of 64 bytes
+CHOICE_BLOCK=768
+CHOICE_MAGIC=LUMEN-CHOICE-V1
 PROC=${LC_PROC:-/proc}
 SNAP=$METADATA/lumen_carry
 STATE=$DATA/lumen_carry
@@ -214,10 +225,41 @@ apply() {
   result applied "$n"
 }
 
+# the value of a choice text (the magic line, then stats=0|1, NUL padding taken out first), "" for anything else
+choice_of() {
+  t=$(tr -d '\000' 2>/dev/null)
+  case "$t" in
+    "$CHOICE_MAGIC
+stats=0") echo 0 ;;
+    "$CHOICE_MAGIC
+stats=1") echo 1 ;;
+  esac
+}
+
+choice() {
+  v=""
+  f=$METADATA/lumen_choice
+  if [ "$(prop ro.gsid.image_running)" != 1 ] && [ -e "$MISC" ]; then
+    v=$(dd if="$MISC" bs=64 skip=$CHOICE_BLOCK count=1 2>/dev/null | choice_of)
+    # read once: the block is zeroed (only a block that held a choice: misc is the boot loader's too)
+    [ -z "$v" ] || dd if=/dev/zero of="$MISC" bs=64 seek=$CHOICE_BLOCK count=1 conv=notrunc 2>/dev/null \
+      || echo "the choice in misc could not be cleared"
+  fi
+  if [ -f "$f" ]; then
+    w=$(choice_of <"$f")
+    [ -n "$v" ] || v=$w
+    rm -f "$f"
+  fi
+  [ -n "$v" ] || { result none; return 0; }
+  setprop persist.lumen.choice.stats "$v"
+  result chosen "$v"
+}
+
 case "${1:-}" in
   save) save ;;
   load) load ;;
   apply) apply ;;
-  *) echo "usage: lumen_carry.sh save|load|apply" >&2; exit 2 ;;
+  choice) choice ;;
+  *) echo "usage: lumen_carry.sh save|load|apply|choice" >&2; exit 2 ;;
 esac
 exit 0

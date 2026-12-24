@@ -46,7 +46,9 @@ final class ContribCard {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final SharedPreferences prefs;
-    private final Contrib contrib = new Contrib(Contrib.BASE, new HttpTransport(), new KeystoreSigner());
+    // every call asks "No contact with Lumen servers" again (NoContactTransport): no engine yet counts as on
+    private final Contrib contrib = new Contrib(Contrib.BASE, new NoContactTransport(new HttpTransport(), ContribCard::noContact),
+            new KeystoreSigner());
     private String key = "";
     private volatile boolean reportFirst;
 
@@ -67,15 +69,30 @@ final class ContribCard {
         return reportFirst ? a.getString(R.string.sparks_btn_report) : plain;
     }
 
+    /** "No contact with Lumen servers" (Engine.noContact); no engine = on (fail closed) */
+    static boolean noContact() {
+        Engine e = WorkService.engine;
+        return e == null || e.noContact();
+    }
+
     void render(Snap s) {
         Engine.Detection d = s.det;
         Engine e = WorkService.engine;
         if (d == null || e == null || d.code.isEmpty()) return;
-        // the serial: the root probe of the check or the system info's root getprop, kept here (never sent, only
-        // its hash); cleared in the engine once the system info went out
-        for (String sn : new String[] { e.unitSerial, e.state("dump.serial") }) {
-            if (sn != null && !sn.isEmpty() && !sn.equals(prefs.getString("serial", ""))) prefs.edit().putString("serial", sn).apply();
+        // "No contact with Lumen servers" on (an installed Lumen OS, Lumen OS Live): no card, nothing asked or sent
+        if (d.noContact || e.noContact()) {
+            key = "";
+            card.removeAllViews();
+            card.setVisibility(View.GONE);
+            if (reportFirst) {
+                reportFirst = false;
+                changed.run();
+            }
+            return;
         }
+        // the projector's key on the base: the random report install id of this app (lumen-contrib ContribBody.idHash),
+        // never the serial; a serial an older version of this app kept here is forgotten
+        if (prefs.contains("serial")) prefs.edit().remove("serial").apply();
         boolean lumen = d.verdict == Msg.ALREADY_LUMEN || d.verdict == Msg.APP_UPDATE_OFFERED;
         final Kind kind;
         final String version, ref, dumpCode = e.state("dump.code");
@@ -83,13 +100,13 @@ final class ContribCard {
         else if (s.trial == TrialState.OURS && !e.state("trial.version").isEmpty()) { kind = Kind.TRIAL; version = e.state("trial.version"); ref = ""; }
         else if (!dumpCode.isEmpty()) { kind = Kind.REPORT; version = d.stock; ref = dumpCode; }
         else { kind = null; version = d.stock; ref = ""; }
-        final String model = d.code, stock = d.stock, seen = prefs.getString("serial", "");
+        final String model = d.code, stock = d.stock, seen = e.reportInstallId();
         String k = model + "|" + version + "|" + kind + "|" + ref + "|" + seen.isEmpty();
         if (k.equals(key) || s.busy) return;
         key = k;
         final String asked = version.isEmpty() ? stock : version;
         net.execute(() -> {
-            String sn = seen.isEmpty() ? serialProp() : seen;
+            String sn = seen;
             long now = System.currentTimeMillis() / 1000;
             String why = prefs.getString("why", "");
             if (kind != null && !prefs.contains(kind.wire + "|" + version) && !sn.isEmpty()) {
@@ -122,19 +139,6 @@ final class ContribCard {
             if (c != null) out.add(c);
         }
         return out;
-    }
-
-    /** The serial where an app may read it (Lumen OS), else "" (the stock system shows it only to root). */
-    private String serialProp() {
-        Map<String, String> p = new AndroidHost(a).props();
-        for (String n : new String[] { "ro.boot.serialno", "ro.serialno" }) {
-            String v = Props.get(p, n);
-            if (!v.isEmpty() && !"unknown".equals(v)) {
-                prefs.edit().putString("serial", v).apply();
-                return v;
-            }
-        }
-        return "";
     }
 
     private String day(long secs) {

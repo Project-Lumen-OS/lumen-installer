@@ -76,6 +76,8 @@ public final class Engine {
         /** the user's language for texts the catalog carries (en when it has none in this language) */
         public String lang = "en";
         public boolean allowLocalHttp = false;
+        /** where the statistics ping goes, in order (lumen-stats Ping.URLS; the host tests' fake server) */
+        public String[] statsUrls = org.lumen.stats.Ping.URLS;
         public long userdataBytes = 8L << 30;      // the trial's own userdata (8 GiB)
         public long marginBytes = 512L << 20;
         public int retries = 5;
@@ -97,6 +99,9 @@ public final class Engine {
         public long dumpKeepMs = 20 * 3600 * 1000L;
         /** this app's version, written into the system info */
         public String appVersion = "";
+        /** a debug or test build of this app (ApplicationInfo.FLAG_DEBUGGABLE): only then may persist.lumen.report.url
+         *  name a report address that is no Lumen name (dumpUrls) */
+        public boolean debugBuild = false;
         public KeyPair avbKey;                     // tests only; the app makes a new key per run
         public byte[] avbSalt;                     // tests only
     }
@@ -123,6 +128,9 @@ public final class Engine {
         public Catalog.AppUpdate appUpdate;
         public Msg verdict;
         public String[] args = new String[0];
+        /** "No contact with Lumen servers" was on when this detection was made (Engine.noContact): no Sparks card, no
+         *  Send button, the screen says why */
+        public boolean noContact;
         /** the stock version is not in the catalog for this known model: "start the trial anyway" is offered */
         public boolean forceOffered;
         /** ... and ticked: the verdict is FORCED, the build the newest trial build of the model */
@@ -173,7 +181,7 @@ public final class Engine {
         this.host = host;
         this.cfg = cfg;
         this.l = l;
-        this.http = new Http(cfg.allowLocalHttp);
+        this.http = new Http(cfg.allowLocalHttp, this::noContact);
         this.downloader = new ParallelDownload(http, r -> {
             Thread t = new Thread(r, "lumen-download");
             t.setDaemon(true);
@@ -181,6 +189,24 @@ public final class Engine {
         }, cfg.download, l::log);
         this.dir = host.workDir();
         loadState();
+    }
+
+    /**
+     * The switch "No contact with Lumen servers" of the system this app runs on (Host.noContact: lumen-privacy
+     * NoContact, the setting Lumen Core reads; set on an installed Lumen OS or in Lumen OS Live), read again at every
+     * call so a change takes effect at once. While it is on this app opens no connection at all: every server it talks
+     * to is Lumen's (the catalog, images and app updates on GitHub, the statistics and report server, the Sparks board).
+     * The catalog is not asked (refreshCatalog), nothing is downloaded (Http), no statistics ping (livePing), no stock
+     * system info (dump), no Sparks card (ContribCard), and the screen says why (Msg.NO_CONTACT). A host that fails to
+     * answer counts as on (fail closed). The statistics switch of this app (statsOn) is a second, separate switch: off,
+     * it stops the one ping alone.
+     */
+    public boolean noContact() {
+        try {
+            return host.noContact();
+        } catch (RuntimeException e) {
+            return true;
+        }
     }
 
     public void stop() { stop = true; }
@@ -240,6 +266,26 @@ public final class Engine {
     }
 
     public String state(String k) { return st.getProperty(k, ""); }
+
+    /**
+     * The statistics switch of this app : on unless the user turned it off. It
+     * decides the one ping of this app (LivePing, when Lumen OS Live starts) and goes with the job to Lumen OS Live's
+     * first start (job key STATS, /metadata/lumen_choice: lumen-privacy Choice), so a projector whose user said no
+     * sends nothing from its first boot on. It is a switch of its own, next to "No contact with Lumen servers"
+     * (noContact): either one stops the ping; off here stops nothing else (the catalog, the images, the stock system
+     * info and the Sparks card follow noContact alone).
+     */
+    public boolean statsOn() { return !"0".equals(state("stats")); }
+
+    public void setStatsOn(boolean on) {
+        set("stats", on ? "1" : "0");
+        saveState();
+    }
+
+    /** the statistics choice the root job carries into Lumen OS Live (job key STATS): off when the user turned the
+     *  statistics off, and off while "No contact with Lumen servers" is on here (an explicit no-contact never turns
+     *  into a ping from the next system) */
+    public String statsJob() { return statsOn() && !noContact() ? "1" : "0"; }
 
     private void set(String k, String v) { st.setProperty(k, v == null ? "" : v); }
 
@@ -304,8 +350,17 @@ public final class Engine {
      * kept one stays in use. false = not refreshed (said why, as a message).
      */
     public boolean refreshCatalog() {
-        Catalog old = currentCatalog();
         catalogOffline = false;
+        // "No contact with Lumen servers" first, before any request: the kept catalog stays, nothing is asked
+        if (noContact()) {
+            l.log("catalog not asked: no contact with Lumen servers");
+            l.message(Msg.NO_CONTACT);
+            // the kept catalog (a file, no request) stays in use: an image this app already downloaded and verified may
+            // start with no network at all, as when the network is down (startNewest, check(true))
+            catalogOffline = currentCatalog() != null;
+            return false;
+        }
+        Catalog old = currentCatalog();
         byte[] json, sig;
         try {
             json = http.fetch(cfg.catalogUrl, 1 << 20);
@@ -346,6 +401,7 @@ public final class Engine {
     public Detection detect() {
         Map<String, String> p = host.props();
         Detection d = new Detection();
+        d.noContact = noContact();
         d.board = Props.get(p, "ro.boot.hardware");
         Catalog cat = currentCatalog();
         // the app knows no model and no maker: the catalog's match rules name the projector (catalog-v3.json); one no
@@ -1006,17 +1062,20 @@ public final class Engine {
     public boolean trialOnly() { return canStart() && handover() != 1; }
 
     // ------------------------------------------------------------------------------------------------- dump
-    /** the stock system info may be made here: on the XGIMI system, not in a trial or on Lumen OS */
+    /** the stock system info may be made here: on the XGIMI system, not in a trial or on Lumen OS, and only while
+     *  "No contact with Lumen servers" is off (it could not be sent) */
     public static boolean dumpAllowed(Detection d) {
-        return d != null && d.verdict != Msg.IN_TRIAL && d.verdict != Msg.ALREADY_LUMEN && d.verdict != Msg.APP_UPDATE_OFFERED;
+        return d != null && !d.noContact && d.verdict != Msg.IN_TRIAL && d.verdict != Msg.ALREADY_LUMEN
+                && d.verdict != Msg.APP_UPDATE_OFFERED;
     }
 
     /** the serial a root probe read (memory only: the Sparks card keeps it for its own hash, it is never sent) */
     public volatile String unitSerial = "";
     static final String SERIAL = "[A-Za-z0-9._-]{4,40}";
 
-    /** The random id of this app's reports (not the serial), made once. */
-    String reportInstallId() {
+    /** The random id of this app's reports (not the serial), made once; also the projector's key on the Sparks board
+     *  (lumen-contrib ContribBody.idHash). */
+    public String reportInstallId() {
         String id = state("dump.install");
         if (!id.matches("[0-9a-f]{24}")) {
             id = Root.newNonce() + Root.newNonce().substring(0, 8);
@@ -1026,13 +1085,30 @@ public final class Engine {
         return id;
     }
 
-    /** where the stock system info goes, in order: persist.lumen.report.url on this unit (tests), else the signed
-     *  catalog's "reports" (a direct address before Cloudflare, the place of ro.lumen.report.url on the XGIMI system),
-     *  else the app's default */
+    /** where the stock system info goes, see reportAddresses: the unit's persist.lumen.report.url, the signed catalog's
+     *  "reports", the app's default */
     public List<String> dumpUrls(Map<String, String> p) {
-        Catalog cat = currentCatalog();
-        String image = cat == null ? "" : String.join(" ", cat.reports), debug = Props.get(p, "persist.lumen.report.url");
-        return debug.isEmpty() && image.isEmpty() ? cfg.dumpUrls : org.lumen.report.ReportUrl.choose(debug, image);
+        return reportAddresses(currentCatalog(), Props.get(p, "persist.lumen.report.url"), cfg.debugBuild, cfg.dumpUrls);
+    }
+
+    /**
+     * The addresses of the stock system info, in order. 1. The send ban, first, in every build type and before any
+     * address filter: a persist.lumen.report.url that ReportUrl.choose reads as "off" ("off", or any entry that is no
+     * https address) means nothing is sent, whatever the signed catalog lists; this is the one rule of every reporter
+     * (ro.lumen.report.url), so the filters below can never turn a ban into an address. 2. Else the unit's own addresses
+     * (a debug build: any address; a release build: only the ones under a Lumen domain, so a property set on the
+     * stock system never sends the info elsewhere). 3. Else the signed catalog's "reports" (the place of
+     * ro.lumen.report.url on the XGIMI system; only its addresses under a Lumen domain, ReportUrl.ours: a catalog signed
+     * before a server name changed may list one that is no Lumen name). 4. Else the app's default.
+     */
+    public static List<String> reportAddresses(Catalog cat, String unit, boolean debugBuild, List<String> dflt) {
+        String own = unit == null ? "" : unit.trim();
+        if (!own.isEmpty() && org.lumen.report.ReportUrl.choose(own, "").isEmpty()) return java.util.Collections.emptyList();
+        String image = cat == null ? "" : String.join(" ", org.lumen.report.ReportUrl.ours(cat.reports));
+        if (!debugBuild && !own.isEmpty()) {
+            own = String.join(" ", org.lumen.report.ReportUrl.ours(Arrays.asList(own.split("[\\s,]+"))));
+        }
+        return own.isEmpty() && image.isEmpty() ? dflt : org.lumen.report.ReportUrl.choose(own, image);
     }
 
     /** the stock settings app of this firmware: a known name, else the system app that opens the Settings screen */
@@ -1057,7 +1133,7 @@ public final class Engine {
     }
 
     void dumpForget(File zip) {
-        for (String k : new String[] { "dump.upload", "dump.size", "dump.made", "dump.sha", "dump.serial", "dump.choked" }) set(k, "");
+        for (String k : new String[] { "dump.upload", "dump.size", "dump.made", "dump.sha", "dump.unit", "dump.serial", "dump.choked" }) set(k, "");
         saveState();
         zip.delete();
     }
@@ -1070,6 +1146,12 @@ public final class Engine {
      * app or the projector). Writes nothing outside the app's own dirs. The report code is kept as state dump.code.
      */
     public boolean dump() {
+        // "No contact with Lumen servers": nothing is collected or sent (a zip kept from before stays for a later press)
+        if (noContact()) {
+            l.log("stock system info not sent: no contact with Lumen servers");
+            l.message(Msg.NO_CONTACT);
+            return false;
+        }
         // the model code and stock version as the catalog says to read them (the projector's row, else its maker's)
         Map<String, String> p = host.props();
         Detection dd = det != null ? det : detect();
@@ -1087,9 +1169,13 @@ public final class Engine {
             if (!dumpCollect(zip, p, code, stock)) return false;
         }
         long total = zip.length();
+        if (noContact()) {   // turned on while the info was collected: kept for a later press, nothing sent
+            l.message(Msg.NO_CONTACT);
+            return false;
+        }
         l.message(Msg.DUMP_SENDING, "0", mb(total));
         org.lumen.report.PartUpload u = new org.lumen.report.PartUpload(reportInstallId(), stock, code.toLowerCase(Locale.ROOT),
-                "dump", state("dump.serial"), cfg.allowLocalHttp);
+                "dump", state("dump.unit"), cfg.allowLocalHttp, this::noContact);
         boolean choked = "1".equals(state("dump.choked"));
         long[] shown = { -1 };
         Rate rate = new Rate();
@@ -1109,6 +1195,13 @@ public final class Engine {
             l.message(Msg.DUMP_SENT, got);
             return true;
         } catch (org.lumen.report.PartUpload.Failed e) {
+            if (e.noContact) {   // turned on during the upload: nothing more was sent, the zip and its upload id stay for a later press
+                set("dump.choked", u.choked() ? "1" : "");
+                saveState();
+                l.log("dump stopped: no contact with Lumen servers (kept to go on)");
+                l.message(Msg.NO_CONTACT);
+                return false;
+            }
             String why = e.getMessage() == null ? e.toString() : e.getMessage();
             l.log("dump not sent: " + why + (e.retry ? " (kept to go on)" : ""));
             if (e.retry) {
@@ -1228,7 +1321,9 @@ public final class Engine {
             set("dump.size", String.valueOf(zip.length()));
             set("dump.made", String.valueOf(System.currentTimeMillis()));
             set("dump.sha", org.lumen.report.PartUpload.sha256(zip));
-            set("dump.serial", serial);
+            // the projector of the dump for the counter: its unit (lumen-privacy UnitId), never the serial
+            set("dump.unit", org.lumen.privacy.UnitId.of(serial));
+            set("dump.serial", "");
             set("dump.choked", "");
             saveState();
             l.log("dump made: " + res.files + " files, " + zip.length() + " B");
@@ -1290,6 +1385,7 @@ public final class Engine {
         long superB = parseLong(state("super.kib")) * 1024;
         long need = total + (inPlace ? 0 : cfg.userdataBytes) + ("1".equals(state("virtual_ab")) ? superB : 0) + cfg.marginBytes;
         Root.Job j = new Root.Job(inPlace ? "replace" : "install", Root.newNonce())
+                .put("STATS", statsJob())
                 .put("IMG", imageFile().getAbsolutePath())
                 .put("TAIL", tailFile().getAbsolutePath())
                 .put("IMG_SIZE", String.valueOf(imageSize))
@@ -1330,7 +1426,8 @@ public final class Engine {
         if (det == null || det.model == null || !canStart()) return fail(InstallStep.START, Msg.NOT_READY);
         // only a trial this app installed for this model (never another one)
         if (state("trial.version").isEmpty() || !det.model.code.equals(state("trial.model"))) return fail(InstallStep.START, Msg.NOT_READY);
-        Root.Result r = runRoot(new Root.Job("enable", Root.newNonce()).put("MODEL", det.model.code), cfg.probeTimeoutMs);
+        Root.Result r = runRoot(new Root.Job("enable", Root.newNonce()).put("MODEL", det.model.code)
+                .put("STATS", statsJob()), cfg.probeTimeoutMs);
         if (r == null) return fail(InstallStep.START, Msg.ROOT_UNAVAILABLE);
         if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, r.failCode);
         l.message(Msg.STARTED);
@@ -1439,11 +1536,26 @@ public final class Engine {
      *  only when it did not: the reason is on the screen and the button is offered again. */
     public void reboot() {
         l.message(Msg.REBOOTING);
+        livePing();
         Root.Result r = runRoot(new Root.Job("reboot", Root.newNonce()), cfg.rebootWaitMs);
         if (r == null || !r.started) { l.message(Msg.ROOT_UNAVAILABLE); return; }
         if (r.done) sleep(cfg.rebootWaitMs);
         l.log("restart: " + (r.done ? "still running after " + cfg.rebootWaitMs + " ms" : r.failCode.isEmpty() ? "no answer" : r.failCode));
         l.message(Msg.REBOOT_FAILED);
+    }
+
+    /**
+     * The one statistics ping of this app (lumen-stats Ping.EVENT_LIVE_PREPARE): right before the restart into Lumen
+     * OS Live that the user asked for, only with the switch on and a trial of ours armed. The body carries the unit
+     * (lumen-privacy UnitId of the serial the root check read), never the serial; a failure never stops the restart.
+     */
+    void livePing() {
+        String version = state("trial.version"), model = state("trial.model");
+        if (!statsOn() || version.isEmpty() || model.isEmpty()) return;
+        // "No contact with Lumen servers": LivePing asks the switch before each address, nothing goes while it is on
+        boolean sent = LivePing.send(cfg.statsUrls, org.lumen.stats.Ping.EVENT_LIVE_PREPARE, org.lumen.privacy.UnitId.of(unitSerial),
+                model, version, cfg.allowLocalHttp, this::noContact);
+        l.log("statistics: " + (sent ? "sent" : "not sent"));
     }
 
     // ------------------------------------------------------------------------------------------------- app update

@@ -3,10 +3,10 @@ package org.lumen.contrib;
 
 import java.util.Map;
 
-/** What this projector earned before (POST /v1/mine): the base links it to the unit by the serial hash only. The Spark
+/** What this sender earned before (POST /v1/mine): the base links it by its key only (ContribBody.idHash). The Spark
  *  still to take comes first, else the newest one. */
 public final class Mine {
-    /** The base was not reached (or not asked: no serial): the app keeps showing what it kept itself. */
+    /** The base was not reached (or not asked: no id): the app keeps showing what it kept itself. */
     public static final Mine OFFLINE = new Mine(false, false, "", "", 0, false, false, 0, "", false);
     /** The base knows no Spark of this projector. */
     public static final Mine NONE = new Mine(true, false, "", "", 0, false, false, 0, "", false);

@@ -11,7 +11,7 @@ One rule shapes everything: **the app knows no model and no maker.** What it nee
 | `src/org/lumen/installer/core` | the engine in plain Java without Android, the same classes that the tests run. `Engine` has the steps, `Catalog` and `Release` the signed lists, `AvbTail` the footer, `Root` the contract with the root script, `StockDump` the system info |
 | `src/org/lumen/installer` | the Android side: `MainActivity` and `AboutActivity` (screens), `WorkService` (the worker), `AndroidHost` (what the engine asks the system), `NextReceiver` (the request after a restart), `ContribCard` (the Sparks card), `Look` and `TvFocus` (appearance, remote control) |
 | `assets/lumen_installer.sh` | the root side: one job for each run. Its head describes every job and every answer |
-| `src/org/lumen/about`, `contrib`, `download`, `icons`, `qr`, `report`, `snapshot`, `assets/lumen_carry.sh` | shared with Lumen OS, copies: `COPIES.tsv` says of what and how to renew them |
+| `src/org/lumen/about`, `contrib`, `download`, `icons`, `privacy`, `qr`, `report`, `snapshot`, `stats`, `assets/lumen_carry.sh` | shared with Lumen OS, copies: `COPIES.tsv` says of what and how to renew them |
 
 ## The steps
 
@@ -71,6 +71,11 @@ The plan on `/data`: the image and its footer, 8 GiB for the user data, the size
 ## Sending the system info
 
 The user presses the button, nothing goes by itself. `StockDump` packs the read-only answers of the root script and, for a system version that the catalog does not know, the system's settings app without its pictures and large libraries. Serial numbers, addresses, networks, accounts, names and places are removed before it leaves the projector (`PropFilter`, `Scrubber`). Wi-Fi, accounts, keys, DRM and calibration are never read. The upload goes in parts and goes on where it stopped (`PartUpload`).
+
+## What the app sends, and the two switches
+
+* **Send anonymous statistics**, a row before the start, on unless the user turns it off. It decides one ping right before the restart into Lumen OS Live: the model, the version of Lumen OS and a code of four characters that is made from the serial number and cannot be turned back into it. The choice goes along: Lumen OS Live and the installed system start with it.
+* **No contact with Lumen servers**, a setting of Lumen OS. When the app runs on Lumen OS or in Lumen OS Live and it is on, the app opens no connection at all, and the screen says why. The engine asks for it before every connection, also before each hop of a redirect. The projector's own system has no such setting.
 
 ## The Sparks card
 

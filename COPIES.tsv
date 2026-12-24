@@ -14,9 +14,11 @@ src/org/lumen/download	copy	apps/core/lumen-download/src/org/lumen/download	the 
 src/org/lumen/icons	copy	apps/core/lumen-icons/src/org/lumen/icons	the icon set: classes
 res/color	copy	apps/core/lumen-icons/res/color	the icon set: colours
 res/drawable/lumen_ic_*.xml	copy	apps/core/lumen-icons/res/drawable	the icon set: pictures
+src/org/lumen/privacy	copy	apps/core/lumen-privacy/src/org/lumen/privacy	the switch "No contact with Lumen servers", the names of our servers, the code made from the serial number
 src/org/lumen/qr	copy	apps/core/lumen-qr/src/org/lumen/qr	the QR code
 src/org/lumen/report	copy	apps/core/lumen-report/src/org/lumen/report	what a report leaves out, and its upload in parts
 src/org/lumen/snapshot	copy	apps/core/lumen-snapshot/src/org/lumen/snapshot	what a system update has left behind
+src/org/lumen/stats	copy	apps/core/lumen-stats/src/org/lumen/stats	the body of a statistics ping and its sending
 assets/lumen_carry.sh	copy	vendors/xgimi/image/lumen_carry.sh	takes the picture settings along, the same script as in the image
 assets/index/index.x509.pem	copy	apps/core/lumen-about/assets/lumen_about/index.x509.pem	the certificate of the signed catalog
 test/fixtures/catalog-v3.json	made	python3 HERE/tools/test_catalog.py . HERE/test/fixtures/catalog-v3.json	the catalog of the recorded releases for the tests
