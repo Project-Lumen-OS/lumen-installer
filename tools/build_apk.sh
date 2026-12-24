@@ -3,9 +3,10 @@
 # build_apk.sh: build a signed APK with the Android SDK command line tools only (no Gradle).
 #
 #   KEY_PK8=key.pk8 KEY_PEM=key.x509.pem sh tools/build_apk.sh APP_DIR OUT_APK
+#   UNSIGNED=1 sh tools/build_apk.sh APP_DIR OUT_APK      the same APK without a signature: it does not install
 #
 # APP_DIR holds AndroidManifest.xml, res/, assets/ and src/**/*.java.
-# Needs: a JDK 17 or newer (JAVA_HOME, or /usr/libexec/java_home on a Mac), the Android SDK (ANDROID_SDK or
+# Needs: a JDK 17 or newer (JAVA_HOME, else java_home of macOS or the javac in PATH), the Android SDK (ANDROID_SDK or
 # ANDROID_HOME, default ~/Library/Android/sdk) with platforms/android-34 (PLATFORM) and build-tools/36.0.0
 # (BUILD_TOOLS). MIN_SDK / TARGET_SDK default 29. BUILD_DIR default APP_DIR/build (wiped first).
 # Pipeline: aapt2 compile + link -> javac (Java 8 language, against android.jar) -> d8 -> classes.dex stored
@@ -23,14 +24,20 @@ AJ=$SDK/platforms/${PLATFORM:-android-34}/android.jar
 MIN=${MIN_SDK:-29}
 TGT=${TARGET_SDK:-29}
 B=${BUILD_DIR:-$APP/build}
-: "${KEY_PK8:?KEY_PK8 (the signing key, PKCS#8 DER)}" "${KEY_PEM:?KEY_PEM (its certificate)}"
+if [ "${UNSIGNED:-0}" != 1 ]; then : "${KEY_PK8:?KEY_PK8 (the signing key, PKCS#8 DER)}" "${KEY_PEM:?KEY_PEM (its certificate)}"; fi
 if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/libexec/java_home ]; then
   JAVA_HOME=$(/usr/libexec/java_home -v 21 2>/dev/null || /usr/libexec/java_home -v 17 2>/dev/null || true)
+fi
+if [ -z "${JAVA_HOME:-}" ] && command -v javac >/dev/null 2>&1; then
+  JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
 fi
 [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] || die "need a JDK 17+ (set JAVA_HOME)"
 PATH=$JAVA_HOME/bin:$PATH   # d8 and apksigner run 'java' from PATH
 export PATH JAVA_HOME
-for f in "$APP/AndroidManifest.xml" "$AJ" "$KEY_PK8" "$KEY_PEM" "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$BT/core-lambda-stubs.jar"; do
+[ "${UNSIGNED:-0}" = 1 ] || for f in "$KEY_PK8" "$KEY_PEM" "$BT/apksigner"; do
+  [ -e "$f" ] || die "missing $f"
+done
+for f in "$APP/AndroidManifest.xml" "$AJ" "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/core-lambda-stubs.jar"; do
   [ -e "$f" ] || die "missing $f"
 done
 rm -rf "$B"
@@ -61,6 +68,11 @@ cp "$B/base.apk" "$B/unaligned.apk"
 (cd "$B/dex" && touch -t 200801010000 classes.dex && zip -q -0 -X "$B/unaligned.apk" classes.dex)
 log "zipalign -p 4"
 "$BT/zipalign" -f -p 4 "$B/unaligned.apk" "$B/aligned.apk"
+if [ "${UNSIGNED:-0}" = 1 ]; then
+  cp "$B/aligned.apk" "$OUT"
+  log "OK $OUT (unsigned)"
+  exit 0
+fi
 log "apksigner sign (v2 + v3)"
 "$BT/apksigner" sign --key "$KEY_PK8" --cert "$KEY_PEM" --v1-signing-enabled false --v2-signing-enabled true \
   --v3-signing-enabled true --out "$OUT" "$B/aligned.apk"
