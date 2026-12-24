@@ -1,30 +1,31 @@
 #!/bin/sh
 # SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
-# build.sh: build the installable Lumen Installer APK.
+# build.sh: build the APK of Lumen OS Live.
 #
-#   sh build.sh [OUT_APK]        default: build/LumenInstaller.apk
+#   sh build.sh [OUT_APK]                  signed, default: build/LumenInstaller.apk
+#   LI_UNSIGNED=1 sh build.sh [OUT_APK]    without a key, default: build/LumenInstaller-unsigned.apk (./gradlew assemble)
 #
 # It runs on the projector's stock XGIMI firmware as an ordinary third-party app (no sharedUserId, no platform
 # privileges), so it is signed with ONE dedicated app key for every build, so any published installer updates any
 # other. LI_KEY_DIR (default ~/.lumen-keys/installer) holds installerkey.pk8 + installerkey.x509.pem; a key whose
 # certificate is not the published one stops the build (another key cannot update installed copies). LI_ANY_KEY=1
 # builds with any key (your own test build; it will not update an installed official copy).
-# The Sparks card is in every build. LI_CONTRIB=0 builds without it (contrib-off.layers): nothing is asked or sent.
+# The Sparks card is in every build. LI_CONTRIB=0 builds without it (contrib-off/): nothing is asked or sent.
 # LI_VERSION_CODE / LI_VERSION_NAME set the version of the staged manifest (a test build), never in git.
-# minSdk 29 / targetSdk 29: legacy storage, so a LumenOS folder at the root of a USB stick is readable with the
-# storage permission.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 K=${LI_KEY_DIR:-$HOME/.lumen-keys/installer}
-OUT=${1:-$HERE/build/LumenInstaller.apk}
+if [ "${LI_UNSIGNED:-0}" = 1 ]; then OUT=${1:-$HERE/build/LumenInstaller-unsigned.apk}; else OUT=${1:-$HERE/build/LumenInstaller.apk}; fi
 # the certificate of every published Lumen Installer
 PIN=875174db3c39b8bed5b05327e203c17c1d640b75bb55fe7f47462cd0c4d4995b
-if [ ! -f "$K/installerkey.pk8" ] || [ ! -f "$K/installerkey.x509.pem" ]; then
-  echo "build.sh: no Lumen Installer key in $K (installerkey.pk8 + installerkey.x509.pem; LI_KEY_DIR)" >&2; exit 1
-fi
-GOT=$(openssl x509 -in "$K/installerkey.x509.pem" -outform DER | shasum -a 256 | cut -d' ' -f1)
-if [ "$GOT" != "$PIN" ] && [ "${LI_ANY_KEY:-0}" != 1 ]; then
-  echo "build.sh: key in $K is not the published Lumen Installer key ($GOT); LI_ANY_KEY=1 for a test build" >&2; exit 1
+if [ "${LI_UNSIGNED:-0}" != 1 ]; then
+  if [ ! -f "$K/installerkey.pk8" ] || [ ! -f "$K/installerkey.x509.pem" ]; then
+    echo "build.sh: no Lumen Installer key in $K (installerkey.pk8 + installerkey.x509.pem; LI_KEY_DIR); LI_UNSIGNED=1 builds without one" >&2; exit 1
+  fi
+  GOT=$(openssl x509 -in "$K/installerkey.x509.pem" -outform DER | shasum -a 256 | cut -d' ' -f1)
+  if [ "$GOT" != "$PIN" ] && [ "${LI_ANY_KEY:-0}" != 1 ]; then
+    echo "build.sh: key in $K is not the published Lumen Installer key ($GOT); LI_ANY_KEY=1 for a test build" >&2; exit 1
+  fi
 fi
 sh -n "$HERE/assets/lumen_installer.sh" || { echo "build.sh: syntax error in assets/lumen_installer.sh" >&2; exit 1; }
 # The Lumen font (Onest, SIL OFL 1.1, with its license file) is not kept in git: it is taken from Google Fonts at a
@@ -45,28 +46,21 @@ get Onest-Variable.ttf "$FONT_URL/Onest%5Bwght%5D.ttf" "$FONT_SHA"
 get OFL-Onest.txt "$FONT_URL/OFL.txt" "$OFL_SHA"
 ST=$HERE/build/stage/LumenInstaller
 rm -rf "$HERE/build/stage"
-if [ -f "$HERE/app.layers" ]; then
-  # the Lumen OS source tree: the app and the shared source modules its app.layers names, assembled by
-  # tools/devices/assemble_app.py (the public repository has those modules in src/ already)
-  GSI=$(cd "$HERE/../.." && pwd)
-  RECIPE=$HERE/app.layers
-  if [ "${LI_CONTRIB:-1}" = 0 ]; then
-    RECIPE=$HERE/contrib-build.layers
-    { grep -v -E '^module +lumen-qr$|contrib/on/|core/lumen-contrib/' "$HERE/app.layers"; cat "$HERE/contrib-off.layers"; } > "$RECIPE"
-  fi
-  python3 -B "$GSI/tools/devices/assemble_app.py" --quiet "$RECIPE" --out "$ST" \
-    || { echo "build.sh: $(basename "$RECIPE") does not assemble" >&2; rm -f "$HERE/contrib-build.layers"; exit 1; }
-  rm -f "$HERE/contrib-build.layers"
-else
-  mkdir -p "$ST"
-  for f in AndroidManifest.xml res src assets; do cp -R "$HERE/$f" "$ST/"; done
-  [ ! -f "$HERE/R_EXTRA_PACKAGES" ] || cp "$HERE/R_EXTRA_PACKAGES" "$ST/"
+mkdir -p "$ST"
+for f in AndroidManifest.xml R_EXTRA_PACKAGES res src assets; do cp -R "$HERE/$f" "$ST/"; done
+if [ "${LI_CONTRIB:-1}" = 0 ]; then
+  rm -r "$ST/src/org/lumen/contrib" "$ST/src/org/lumen/qr" "$ST/res/values/sparks.xml" "$ST/res/values-ru/sparks.xml"
+  cp "$HERE/contrib-off/ContribCard.java" "$ST/src/org/lumen/installer/"
 fi
 if [ -n "${LI_VERSION_CODE:-}" ]; then sed -i.bak "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$LI_VERSION_CODE\"/" "$ST/AndroidManifest.xml"; fi
 if [ -n "${LI_VERSION_NAME:-}" ]; then sed -i.bak "s/android:versionName=\"[^\"]*\"/android:versionName=\"$LI_VERSION_NAME\"/" "$ST/AndroidManifest.xml"; fi
 rm -f "$ST/AndroidManifest.xml.bak"
 mkdir -p "$ST/assets/fonts"
 cp "$FD/Onest-Variable.ttf" "$FD/OFL-Onest.txt" "$ST/assets/fonts/"
-KEY_PK8=$K/installerkey.pk8 KEY_PEM=$K/installerkey.x509.pem MIN_SDK=29 TARGET_SDK=29 BUILD_DIR=$HERE/build/out \
-  sh "$HERE/tools/build_apk.sh" "$ST" "$OUT"
+if [ "${LI_UNSIGNED:-0}" = 1 ]; then
+  UNSIGNED=1 MIN_SDK=29 TARGET_SDK=29 BUILD_DIR=$HERE/build/out sh "$HERE/tools/build_apk.sh" "$ST" "$OUT"
+else
+  KEY_PK8=$K/installerkey.pk8 KEY_PEM=$K/installerkey.x509.pem MIN_SDK=29 TARGET_SDK=29 BUILD_DIR=$HERE/build/out \
+    sh "$HERE/tools/build_apk.sh" "$ST" "$OUT"
+fi
 echo "build.sh: $OUT"

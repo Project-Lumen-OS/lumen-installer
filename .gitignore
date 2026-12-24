@@ -1,1 +1,12 @@
-build/
+/build/
+.gradle/
+.kotlin/
+*.apk
+*.apk1
+*.idsig
+*.pk8
+local.properties
+.idea/
+*.iml
+.DS_Store
+__pycache__/
