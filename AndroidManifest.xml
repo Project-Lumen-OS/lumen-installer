@@ -26,11 +26,13 @@
   the new system beside its userdata) and says before the start when it cannot; Lumen OS Live's own update screen
   restarts into the projector's system, where this app prepares the newer build at once (RECEIVE_BOOT_COMPLETED: one
   look for that request at each start, only when this app installed a Lumen OS Live).
+  1.0.17: a switch for the statistics, asked before the first start of Lumen OS Live, and "No contact with Lumen servers"
+  for everything that this app sends. The serial number is in nothing that is sent, only four signs made from it slowly.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.lumen.installer"
-    android:versionCode="116"
-    android:versionName="1.0.16">
+    android:versionCode="117"
+    android:versionName="1.0.17">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="29" />
 

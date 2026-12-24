@@ -276,7 +276,7 @@ public final class StockDump {
         return read;
     }
 
-    /** the name of an APK sent slim: Settings.apk becomes Settings.slim.apk (jadx and unzip open it as an APK) */
+    /** the name of an APK sent slim: Settings.apk becomes Settings.slim.apk (it still opens as an APK) */
     public static String slimName(String apk) {
         return apk.endsWith(".apk") ? apk.substring(0, apk.length() - 4) + ".slim.apk" : apk + ".slim.apk";
     }
