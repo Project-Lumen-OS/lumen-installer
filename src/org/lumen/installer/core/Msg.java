@@ -23,6 +23,8 @@ public enum Msg {
     // the signed catalog: not there yet, bad signature or content, older than one already seen, offline (the kept
     // one's day); CATALOG_NOTE shows the catalog's own text for this model in the user's language
     CATALOG_MISSING(0), CATALOG_BAD_SIG(0), CATALOG_BAD(1), CATALOG_OLD(2), CATALOG_NOTE(1), CATALOG_LOADING(0), CATALOG_OFFLINE(1),
+    // "No contact with Lumen servers" is on in this system (Engine.noContact): nothing is asked, downloaded or sent
+    NO_CONTACT(0),
     // root side: the stock firmware is this model code's own (one firmware may serve several model codes)
     PRODUCT_MISMATCH(3), MODEL_CONFIG_MISSING(1),
     // root side (ROOT_DEBUG_UNAVAILABLE: the stock debugging over the network did not answer, Catalog root adb)

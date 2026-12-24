@@ -109,7 +109,7 @@ while IFS='=' read -r k v; do
   case "$k" in
     ACTION) case "$v" in probe|install|replace|next|enable|remove|reboot|dump) ACTION=$v ;; esac ;;
     NONCE) case "$v" in [0-9a-f]*) NONCE=$v ;; esac ;;
-    IMG|TAIL|IMG_SIZE|TAIL_SIZE|TOTAL|USERDATA|IMG_SHA|TAIL_SHA|NEED_KIB|MODEL|MODEL_PROP|PRODUCT_PROP|CONFIG_FILE|SETTINGS_PKG|SHOW) eval "J_$k=\$v" ;;
+    IMG|TAIL|IMG_SIZE|TAIL_SIZE|TOTAL|USERDATA|IMG_SHA|TAIL_SHA|NEED_KIB|MODEL|MODEL_PROP|PRODUCT_PROP|CONFIG_FILE|SETTINGS_PKG|SHOW|STATS) eval "J_$k=\$v" ;;
   esac
 done <"$JOB"
 : >"$STATUS" 2>/dev/null
@@ -170,6 +170,19 @@ carry_save() {
   w=$(sed -n 's/^result \([a-z_]*\).*/\1/p' "$t" | tail -n 1)
   rm -f "$t"
   kv carry "${w:-none}"
+}
+# the statistics choice of the app's screen for Lumen OS Live's first start (lumen-privacy Choice): one small file
+# /metadata/lumen_choice, read and removed by the image's lumen_carry.sh choice before anything could be sent;
+# KV choice=saved|none, never a failure of the job
+choice_save() {
+  case "${J_STATS:-}" in 0|1) ;; *) kv choice none; return 0 ;; esac
+  t=$METADATA/lumen_choice.tmp
+  if printf 'LUMEN-CHOICE-V1\nstats=%s\n' "$J_STATS" >"$t" 2>/dev/null && chmod 600 "$t" && mv -f "$t" "$METADATA/lumen_choice"; then
+    kv choice saved
+  else
+    rm -f "$t"
+    kv choice none
+  fi
 }
 # a write job only for the model the app checked: MODEL must be a model code (a capital letter and 3 to 11 capitals or
 # digits, Catalog.java CODE) and the projector must report it
@@ -236,6 +249,7 @@ arm_trial() {
   log_cmd gsi_tool status
   kv armed 1
   carry_save
+  choice_save
 }
 # a gsi_tool run fed with the image and its tail, every output line as LOG, its exit code in RC
 feed_gsi() {
@@ -350,6 +364,7 @@ enable)
   [ -e "$METADATA/gsi/dsu/one_shot_boot" ] || fail one_shot_missing
   kv armed 1
   carry_save
+  choice_save
   done_
   ;;
 

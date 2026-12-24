@@ -61,7 +61,10 @@ echo "   on 127.0.0.1:$(cat "$T/port")"
 echo "== javac (the engine, the shared parts without Android, the tests)"
 mkdir -p "$T/cls"
 { find "$APP/src/org/lumen/installer/core" "$APP/src/org/lumen/snapshot" "$APP/src/org/lumen/download" \
-    "$APP/src/org/lumen/report" "$APP/src/org/lumen/about" -name '*.java'
+    "$APP/src/org/lumen/report" "$APP/src/org/lumen/about" "$APP/src/org/lumen/stats" "$APP/src/org/lumen/privacy" \
+    "$APP/src/org/lumen/contrib" -name '*.java' ! -name NoContact.java ! -name KeystoreSigner.java
+  # NoContact and KeystoreSigner ask Android: the made-up projector and a test signer answer for them
+  echo "$APP/src/org/lumen/installer/NoContactTransport.java"
   find "$HERE" -maxdepth 1 -name '*.java'; } | sed 's/.*/"&"/' > "$T/srcs.txt"
 "$JH/bin/javac" -encoding UTF-8 -source 17 -target 17 -Xlint:-options -d "$T/cls" @"$T/srcs.txt" || { echo "javac failed"; exit 1; }
 

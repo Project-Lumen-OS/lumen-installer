@@ -50,6 +50,7 @@ mkdir -p "$ST"
 for f in AndroidManifest.xml R_EXTRA_PACKAGES res src assets; do cp -R "$HERE/$f" "$ST/"; done
 if [ "${LI_CONTRIB:-1}" = 0 ]; then
   rm -r "$ST/src/org/lumen/contrib" "$ST/src/org/lumen/qr" "$ST/res/values/sparks.xml" "$ST/res/values-ru/sparks.xml"
+  rm "$ST/src/org/lumen/installer/NoContactTransport.java"
   cp "$HERE/contrib-off/ContribCard.java" "$ST/src/org/lumen/installer/"
 fi
 if [ -n "${LI_VERSION_CODE:-}" ]; then sed -i.bak "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$LI_VERSION_CODE\"/" "$ST/AndroidManifest.xml"; fi

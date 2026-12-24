@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * The projector hours and the light source hours of the About page, as the stock About page shows them: the
  * projector's minutes of use and the usage list of its light sources (usage_time of light_id 0, in seconds), each
  * shown as hours with one decimal. The projector app reads both through its family's HAL (AboutHost); a value the
- * family cannot read is -1 and has no row. Plain Java.
+ * family cannot read is -1 and has no row, a counter at zero has none either (see hours). Plain Java.
  */
 public final class UsageHours {
     public static final UsageHours NONE = new UsageHours(-1, -1);
@@ -80,13 +80,22 @@ public final class UsageHours {
         return -1;
     }
 
-    /** hours with one decimal, as stock ("%.1f", the decimal point of no locale); null for an unknown value */
+    /**
+     * Hours with one decimal, as stock ("%.1f", the decimal point of no locale); null for an unknown value and for a
+     * counter at zero. Nothing counts on most units: the vendor's minute counter is fed only by a stock usage service
+     * that the vendor starts on its commercial models alone, and the projector app has no such service; those units
+     * read 0 on stock too, and their stock About pages have no such row (a user's report: both rows stuck at 0).
+     */
     static String hours(long amount, long perHour) {
-        if (amount < 0) return null;
+        if (amount <= 0) return null;
         return String.format(Locale.ROOT, "%.1f", amount / (double) perHour);
     }
 
     String projectorHours() { return hours(projectorMinutes, 60); }
 
-    String lightHours() { return hours(lightSeconds, 3600); }
+    /**
+     * The light source hours; none while the minute counter reads 0: the vendor's light counter caps its seconds to
+     * those minutes x 60 every 30 minutes, so between two caps it shows what it will drop again.
+     */
+    String lightHours() { return projectorMinutes == 0 ? null : hours(lightSeconds, 3600); }
 }

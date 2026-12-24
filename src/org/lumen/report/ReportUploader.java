@@ -15,6 +15,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,11 +23,13 @@ import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLSocketFactory;
 
+import org.lumen.privacy.OneConnection;
+
 /**
  * One HTTPS POST of the report zip to the report server (ReportUrl). Sends only the zip and five headers: the format
  * version, the random install id of the reports (not the serial, not the statistics id), the Lumen OS version, the
  * model codename and why the report was made. No redirects are followed (a redirect could leave https). The server
- * answers {"code":"LR-7K2Q9M", ...}. One upload is cut after deadlineMs: a connection that freezes half way (networks
+ * answers {"code":"a user report", ...}. One upload is cut after deadlineMs: a connection that freezes half way (networks
  * in Russia do that to every Cloudflare address after about 20 KB) then fails in seconds, and uploadAny tries the
  * next address. Plain Java.
  */
@@ -59,8 +62,24 @@ final class ReportUploader {
 
     private static final Pattern CODE = Pattern.compile("\"code\"\\s*:\\s*\"(LR-[0-9A-Z]{4,8})\"");
 
+    /** the switch "No contact with Lumen servers" (true = on), asked before every address and every request of this upload;
+     *  never a constant: a caller that passes () -> false sends after the switch went on */
+    private final BooleanSupplier noContact;
     private volatile HttpURLConnection conn;
     private volatile CutSockets sockets;
+
+    ReportUploader(BooleanSupplier noContact) {
+        this.noContact = noContact;
+    }
+
+    /** the switch is on; a switch that cannot be read counts as on */
+    static boolean on(BooleanSupplier noContact) {
+        try {
+            return noContact.getAsBoolean();
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
 
     /**
      * Any thread: aborts a running upload (the worker then sees an IOException). The sockets go first: a write that
@@ -133,12 +152,15 @@ final class ReportUploader {
 
     /**
      * Tries the addresses in order and returns the first report code. The next address gets its turn when this one
-     * may be the only problem (tryNext); a judgement of the report itself ends it at once. When every address failed,
+     * may be the only problem (tryNext); a judgement of the report itself ends it at once; the switch "No contact with
+     * Lumen servers" going on ends it before the next address. When every address failed,
      * the first failure that a later try may fix wins (the report stays queued), else the last one.
      */
-    static String uploadAny(List<String> urls, Attempt a) throws IOException {
+    static String uploadAny(List<String> urls, BooleanSupplier noContact, Attempt a) throws IOException {
         UploadException keep = null, last = null;
         for (String u : urls) {
+            // the switch is asked before every address, not once per queue: it may have gone on during the last answer
+            if (on(noContact)) throw new UploadException(ReportFailure.NO_CONTACT, "no contact with Lumen servers");
             try {
                 return a.to(u);
             } catch (UploadException e) {
@@ -191,7 +213,7 @@ final class ReportUploader {
     /** localHttp: host tests may use http://127.0.0.1 */
     String parts(List<String> urls, File zip, String installId, String version, String model, ReportKind kind,
                  Progress p, boolean localHttp) throws IOException {
-        PartUpload pu = new PartUpload(installId, version, model, kind.wire, "", localHttp);
+        PartUpload pu = new PartUpload(installId, version, model, kind.wire, "", localHttp, noContact);
         parts = pu;
         try {
             return pu.send(urls, zip, uploadId(zip), p::onSent);
@@ -217,6 +239,7 @@ final class ReportUploader {
     String upload(String url, File zip, String installId, String version, String model, ReportKind kind, Progress p,
             long deadlineMs) throws IOException {
         if (url == null || !url.startsWith("https://")) throw new UploadException(ReportFailure.REJECTED, "no https url");
+        if (on(noContact)) throw new UploadException(ReportFailure.NO_CONTACT, "no contact with Lumen servers");
         long total = zip.length();
         HttpURLConnection c;
         try {
@@ -225,7 +248,7 @@ final class ReportUploader {
             throw new UploadException(ReportFailure.REJECTED, "bad url: " + e);
         }
         conn = c;
-        CutSockets cs = new CutSockets(HttpsURLConnection.getDefaultSSLSocketFactory());
+        CutSockets cs = new CutSockets(new OneConnection(HttpsURLConnection.getDefaultSSLSocketFactory()));
         if (c instanceof HttpsURLConnection) ((HttpsURLConnection) c).setSSLSocketFactory(cs);
         sockets = cs;
         AtomicBoolean cut = new AtomicBoolean();
@@ -248,6 +271,7 @@ final class ReportUploader {
             c.setDoOutput(true);
             c.setRequestMethod("POST");
             c.setFixedLengthStreamingMode(total);
+            c.setRequestProperty("Connection", "close");
             c.setRequestProperty("Content-Type", "application/zip");
             c.setRequestProperty("Accept", "application/json");
             c.setRequestProperty("User-Agent", "Lumen-OS-Report/2");

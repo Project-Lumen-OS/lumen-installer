@@ -69,6 +69,9 @@ public class MainActivity extends Activity {
     /** "start the trial anyway": a row with the check on the right and the warning under it */
     LinearLayout forceBox, forceRow;
     CheckBox forceCheck;
+    /** the statistics switch of this app (Engine.statsOn): shown before any start, carried into Lumen OS Live */
+    LinearLayout statsRow;
+    CheckBox statsCheck;
     ImageView[] stepMark = new ImageView[5];
     TextView[] stepName = new TextView[5], stepInfo = new TextView[5];
     ProgressBar bar;
@@ -131,25 +134,20 @@ public class MainActivity extends Activity {
         contrib = new ContribCard(this, contribCard, this::render);
         forceBox = new LinearLayout(this);
         forceBox.setOrientation(LinearLayout.VERTICAL);
-        forceRow = new LinearLayout(this);
-        forceRow.setOrientation(LinearLayout.HORIZONTAL);
-        forceRow.setGravity(Gravity.CENTER_VERTICAL);
-        forceRow.setFocusable(true);
-        forceRow.setClickable(true);
-        forceRow.setPadding(dp(14), dp(6), dp(8), dp(6));
-        forceRow.setBackground(round(CARD, dp(14)));
-        forceRow.setOnFocusChangeListener((v, has) -> v.setBackground(round(has ? ACCENT : CARD, dp(14))));
-        forceRow.addView(text(getString(R.string.force_trial), 15, TEXT), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         forceCheck = new CheckBox(this);
-        forceCheck.setFocusable(false);
-        forceCheck.setClickable(false);
-        forceRow.addView(forceCheck);
-        forceRow.setOnClickListener(v -> toggleForce());
+        forceRow = checkRow(R.string.force_trial, forceCheck, this::toggleForce);
         forceBox.addView(forceRow, lp(0, 0, 0, 0));
-        forceWarn = text(getString(R.string.force_warning), 12, DIM);
-        forceBox.addView(forceWarn, lp(dp(4), dp(6), 0, 0));
+        forceWarn = note(R.string.force_warning);
+        forceBox.addView(forceWarn, noteLp());
         forceBox.setVisibility(View.GONE);
         left.addView(forceBox, lp(0, dp(12), 0, 0));
+        // the statistics switch: before Lumen OS Live starts; Lumen OS Live and the installed system
+        // start with the same choice (lumen-privacy Choice), so with it off nothing is sent from their first boot on
+        statsCheck = new CheckBox(this);
+        statsCheck.setChecked(WorkService.engine(this).statsOn());
+        statsRow = checkRow(R.string.stats_toggle, statsCheck, this::toggleStats);
+        left.addView(statsRow, lp(0, dp(12), 0, 0));
+        left.addView(note(R.string.stats_hint), noteLp());
         // the messages take the room between the warning and the choices: the newest ones that fit (fitStatus), so
         // the choices and the buttons always keep their place
         status = text("", 14, ACCENT);
@@ -409,7 +407,7 @@ public class MainActivity extends Activity {
             add(R.string.btn_later, v -> finish());
         } else if (key.startsWith("ready")) {
             // offline with a newer build in the kept catalog: the newest first, the prepared one may still start
-            if (key.equals("ready:offline")) first = add(R.string.btn_replace, v -> act(Task.PREPARE));
+            if (key.equals("ready:offline") && !d.noContact) first = add(R.string.btn_replace, v -> act(Task.PREPARE));
             String keep = getString(s.handover == 1 ? R.string.confirm_keep_yes : R.string.confirm_keep_no);
             String space = s.need.isEmpty() ? "" : " " + getString(R.string.confirm_space, Engine.gb(Engine.parseLongSafe(s.need)),
                     Engine.gb(Engine.parseLongSafe(s.free)));
@@ -512,6 +510,36 @@ public class MainActivity extends Activity {
         }
         if (focus != null) { final View f = focus; version.post(f::requestFocus); }
         else if (fi >= 0 && fi < options.getChildCount()) { final View f = options.getChildAt(fi); options.post(f::requestFocus); }
+    }
+
+    /** A focusable card row: the label on the left, the check on the right (the check follows the row's own press). */
+    LinearLayout checkRow(int label, CheckBox check, Runnable onPress) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setPadding(dp(14), dp(6), dp(8), dp(6));
+        row.setBackground(round(CARD, dp(14)));
+        row.setOnFocusChangeListener((v, has) -> v.setBackground(round(has ? ACCENT : CARD, dp(14))));
+        row.addView(text(getString(label), 15, TEXT), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        check.setFocusable(false);
+        check.setClickable(false);
+        row.addView(check);
+        row.setOnClickListener(v -> onPress.run());
+        return row;
+    }
+
+    /** A grey note under a row (the warning of start anyway, the statistics hint) and its place. */
+    TextView note(int res) { return text(getString(res), 12, DIM); }
+
+    LinearLayout.LayoutParams noteLp() { return lp(dp(4), dp(6), 0, 0); }
+
+    /** The statistics switch: kept by the engine, sent with the next start (job key STATS). */
+    void toggleStats() {
+        Engine e = WorkService.engine(this);
+        e.setStatsOn(!e.statsOn());
+        statsCheck.setChecked(e.statsOn());
     }
 
     /** "start the trial anyway" on or off: the verdict and the build follow at once, nothing ran yet */

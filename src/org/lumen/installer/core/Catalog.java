@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
  * Its serial only grows: the app never takes a catalog older than one it has already verified.
  *
  *   {"schema": 1, "kind": "lumen-installer-catalog", "serial": N, "releases": URL, "guide": URL, "models": [ENTRY],
- *    "reports": [URL] (optional: the report addresses of the stock system info, a direct one before Cloudflare)}
+ *    "reports": [URL] (optional: the report addresses of the stock system info; the app takes only those under a
+ *    Lumen domain, Engine.dumpUrls)}
  *   ENTRY {"model": "A0000", "name": "...", "board": "mt0000", "product": "Product_x" | null, "config_check": bool,
  *          "stock": [{"version": "v1.2.3", "install": bool}], "refused": [{"version": "v1.2.3", "message": TEXT}],
  *          "certs": [PEM], "builds": [BUILD]}                       TEXT = {"en": "...", "ru": "...", ...}
@@ -184,8 +185,8 @@ public final class Catalog {
     public final String releases, guide;
     public final List<Entry> models;
     public final List<Maker> makers;
-    /** our report server's addresses for the stock system info, tried in order (a direct one before Cloudflare), the
-     *  place of ro.lumen.report.url on the XGIMI system; empty: the app's default */
+    /** our report server's addresses for the stock system info, tried in order, the place of ro.lumen.report.url on
+     *  the XGIMI system; empty: the app's default */
     public final List<String> reports;
 
     private Catalog(long serial, String releases, String guide, List<Entry> models, List<String> reports, List<Maker> makers) {

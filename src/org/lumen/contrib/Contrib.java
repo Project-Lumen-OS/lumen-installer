@@ -36,29 +36,29 @@ public final class Contrib {
         }
     }
 
-    public Claim send(Kind kind, String model, String version, String serial, String ref, long nowSeconds) {
+    public Claim send(Kind kind, String model, String version, String id, String ref, long nowSeconds) {
         if (kind == Kind.MINE) return Claim.OFFLINE;
         try {
-            Reply r = signed("/v1/earn", kind, model, version, serial, ref, nowSeconds);
+            Reply r = signed("/v1/earn", kind, model, version, id, ref, nowSeconds);
             return Claim.from(r.status, FlatJson.parse(r.body));
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             return Claim.OFFLINE;
         }
     }
 
-    /** What this projector earned before, by its serial hash (a signed ask, no event). Every failure is OFFLINE. */
-    public Mine mine(String model, String version, String serial, long nowSeconds) {
+    /** What this sender earned before, by its key (ContribBody.idHash; a signed ask, no event). Every failure is OFFLINE. */
+    public Mine mine(String model, String version, String id, long nowSeconds) {
         try {
-            Reply r = signed("/v1/mine", Kind.MINE, model, version, serial, "", nowSeconds);
+            Reply r = signed("/v1/mine", Kind.MINE, model, version, id, "", nowSeconds);
             return Mine.from(r.status, FlatJson.parse(r.body));
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             return Mine.OFFLINE;
         }
     }
 
-    private Reply signed(String path, Kind kind, String model, String version, String serial, String ref, long now)
+    private Reply signed(String path, Kind kind, String model, String version, String id, String ref, long now)
             throws IOException, GeneralSecurityException {
-        byte[] body = ContribBody.build(kind, model, version, ContribBody.serialHash(serial), ref, now, nonce());
+        byte[] body = ContribBody.build(kind, model, version, ContribBody.idHash(id), ref, now, nonce());
         Map<String, String> h = new LinkedHashMap<>();
         h.put("Content-Type", "text/plain; charset=us-ascii");
         h.put("X-Lumen-Key", Hex.b64url(signer.publicKey()));
