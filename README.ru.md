@@ -65,11 +65,25 @@ OS, решает подписанный список сборок в [выпус
 почему и удалит старую Lumen OS Live только после вашего согласия. Если экран обновлений внутри Lumen OS Live
 предлагает «Перезапустить и переустановить», проектор перезапустится, и это приложение сразу подготовит новую сборку.
 
-## Сборка
+## Для разработчиков
 
-`sh build.sh` собирает `build/LumenInstaller.apk` инструментами Android SDK (platform 34, build tools 36.0.0) и JDK 17
-или новее. Официальные сборки подписаны ключом проекта. `LI_ANY_KEY=1 LI_KEY_DIR=<папка>` собирает со своим ключом
-(`installerkey.pk8` и `installerkey.x509.pem`). Такая сборка не обновит уже установленную официальную.
+В этом репозитории есть всё, из чего состоит приложение. Как оно устроено: [docs/DESIGN.md](docs/DESIGN.md) (на английском).
+
+Нужны Linux, JDK 21 и Android SDK с платформой 34 и build tools 36.0.0. В Ubuntu:
+
+```sh
+sudo apt install openjdk-21-jdk-headless python3 openssl curl zip unzip perl erofs-utils mksh
+export ANDROID_HOME=$HOME/android-sdk        # внутри cmdline-tools/latest
+$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;36.0.0"
+```
+
+```sh
+./gradlew assemble    # приложение без подписи: build/LumenInstaller-unsigned.apk
+./gradlew check       # тесты на этом компьютере, проектор не нужен
+./gradlew mutants     # нарочно портит код и проверяет, заметят ли это тесты, для изменений в движке
+```
+
+Как собрать приложение со своим ключом, где что лежит и какие файлы взяты из lumen-os, написано в [английской версии](README.md#for-developers).
 
 ## Лицензия
 

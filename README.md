@@ -65,12 +65,53 @@ settings in Lumen OS Live stay. When they cannot stay this time, the app says wh
 Lumen OS Live only after you agree. If the update screen inside Lumen OS Live offers Restart and reinstall, the
 projector restarts and this app prepares the newer build right away.
 
-## Build
+## For developers
 
-`sh build.sh` builds `build/LumenInstaller.apk` with the Android SDK command line tools (platform 34, build tools
-36.0.0) and a JDK 17 or newer. Official builds are signed with the project's key. `LI_ANY_KEY=1 LI_KEY_DIR=<dir>`
-builds with your own key (`installerkey.pk8` + `installerkey.x509.pem`). Such a build does not update an installed
-official one.
+Everything the app is made of is in this repository. [docs/DESIGN.md](docs/DESIGN.md) explains how it works.
+
+You need Linux, a JDK 21 and an Android SDK with platform 34 and build tools 36.0.0. On Ubuntu:
+
+```sh
+sudo apt install openjdk-21-jdk-headless python3 openssl curl zip unzip perl erofs-utils mksh
+export ANDROID_HOME=$HOME/android-sdk        # with cmdline-tools/latest in it
+$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;36.0.0"
+```
+
+```sh
+./gradlew assemble    # the app without a signature: build/LumenInstaller-unsigned.apk
+./gradlew check       # the tests on this computer, no projector needed
+./gradlew mutants     # breaks the code on purpose and asks whether the tests see it, for changes of the engine
+```
+
+The first run downloads Gradle, the font Onest and a test tool of Android, each checked by its SHA-256.
+
+A projector installs only a signed app. Make a key once and build with it:
+
+```sh
+mkdir -p ~/lumen-test-key
+openssl req -new -x509 -newkey rsa:3072 -nodes -keyout ~/lumen-test-key/key.pem -days 10000 -subj "/CN=My build" -out ~/lumen-test-key/installerkey.x509.pem
+openssl pkcs8 -topk8 -nocrypt -in ~/lumen-test-key/key.pem -outform DER -out ~/lumen-test-key/installerkey.pk8
+LI_ANY_KEY=1 LI_KEY_DIR=~/lumen-test-key sh build.sh      # build/LumenInstaller.apk
+```
+
+Your build cannot update the official app, which has the key of the project. Remove the official one first.
+
+| place | what is there |
+|---|---|
+| `src/org/lumen/installer/core` | the engine in plain Java |
+| `src/org/lumen/installer` | the screens and the Android side |
+| `assets/lumen_installer.sh` | what runs as root |
+| `res` | the texts in English and Russian, the pictures |
+| `test` | the tests and their data |
+| `tools` | the tools of the build, the release and the checks |
+
+Some files are copies of [lumen-os](https://github.com/Project-Lumen-OS/lumen-os), which owns them. [COPIES.tsv](COPIES.tsv) names each one and how to renew it. Change them there first.
+
+Which projectors get which build is not decided here. The signed list is made in lumen-os by `tools/devices/installer_catalog.py` from the descriptions of the models.
+
+Bugs and wishes go to the [issues](https://github.com/Project-Lumen-OS/lumen-installer/issues), changes come as pull requests. The [rules of lumen-os](https://github.com/Project-Lumen-OS/lumen-os/blob/main/CONTRIBUTING.md) for commits, texts and what never goes into a repository count here too.
+
+A release is made by a maintainer: the version in `AndroidManifest.xml`, `sh build.sh` with the key of the project in a fresh clone, then `sh tools/release.sh publish APK NOTES`.
 
 ## License
 
