@@ -27,7 +27,7 @@ if [ "${LI_UNSIGNED:-0}" != 1 ]; then
     echo "build.sh: key in $K is not the published Lumen Installer key ($GOT); LI_ANY_KEY=1 for a test build" >&2; exit 1
   fi
 fi
-sh -n "$HERE/assets/lumen_installer.sh" || { echo "build.sh: syntax error in assets/lumen_installer.sh" >&2; exit 1; }
+for f in lumen_installer.sh lumen_jump.sh; do sh -n "$HERE/assets/$f" || { echo "build.sh: syntax error in assets/$f" >&2; exit 1; }; done
 # The Lumen font (Onest, SIL OFL 1.1, with its license file) is not kept in git: it is taken from Google Fonts at a
 # pinned commit and checked by sha256 (cached in build/fonts), and packed into a staging copy of this folder.
 FONT_URL=https://raw.githubusercontent.com/google/fonts/4c1db3aec83c67dd223dd82a68c039cab30917a9/ofl/onest

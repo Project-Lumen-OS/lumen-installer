@@ -1671,6 +1671,7 @@ public final class Engine {
             Catalog.Entry m = d.model;
             if (m != null && m.productProp != null) j.put("PRODUCT_PROP", m.productProp);
             if (m != null && m.configCheck && m.configFile != null) j.put("CONFIG_FILE", m.configFile);
+            if (m != null && m.start != null && !jump(j, m.start)) return null;
         }
         try {
             return host.root(j, sink, timeout);
@@ -1678,6 +1679,23 @@ public final class Engine {
             l.log("root: " + e.getMessage());
             return null;
         }
+    }
+
+    /** What the root script needs to start a trial here ({@link Catalog.Start}); its module comes with the first job. False: it could not be had. */
+    private boolean jump(Root.Job j, Catalog.Start s) {
+        File f = new File(dir, "jump.ko");
+        try {
+            if (f.length() != s.size || !s.sha256.equals(Bytes.sha256Hex(Bytes.readFile(f, (int) s.size)))) {
+                byte[] b = http.fetch(s.module, (int) s.size);
+                if (b.length != s.size || !s.sha256.equals(Bytes.sha256Hex(b))) throw new IOException("another file at " + s.module);
+                Bytes.writeFile(f, b);
+            }
+        } catch (IOException e) {
+            l.log("the start module: " + e.getMessage());
+            return false;
+        }
+        j.put("JUMP_MODULE", f.getPath()).put("JUMP_SHA", s.sha256).put("JUMP_ARGS", s.args).put("JUMP_KERNELS", s.kernels).put("JUMP_META", s.metadata);
+        return true;
     }
 
     /** route: the job's root route; the stock debugging over the network that did not answer has its own text (what to

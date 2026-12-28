@@ -111,6 +111,8 @@ final class FakeProjector implements Host {
                 + "echo 'Filesystem 1K-blocks Used Available Use% Mounted on'\n"
                 + "echo \"/dev/block/mmcblk0p37 60000000 1000 $k 1% $2\"\n");
         exe(new File(bin, "sha256sum"), "#!/bin/sh\nexec shasum -a 256 \"$@\"\n");
+        // the room of assets/lumen_jump.sh: its mounts need a real root, so the fake only runs the script a second time, as the room does
+        exe(new File(bin, "unshare"), "#!/bin/sh\necho \"room $6 $8\" >>\"$FAKE/calls\"\nexec sh \"$9\"\n");
         exe(new File(bin, "reboot"), "#!/bin/sh\necho \"reboot $*\" >>\"$FAKE/calls\"\n");
         // the activity manager: what the root job asked it to open
         exe(new File(bin, "am"), "#!/bin/sh\necho \"am $*\" >>\"$FAKE/calls\"\n");
@@ -124,6 +126,8 @@ final class FakeProjector implements Host {
         exe(new File(bin, "gsi_tool"), "#!/bin/sh\n"
                 + "F=$FAKE; D=$F/data/gsi/dsu; M=$F/metadata/gsi/dsu\n"
                 + "echo \"gsi_tool $*\" >>\"$F/calls\"\n"
+                // in the room it is that of Android 11: the image comes by descriptor 1, and the install arms one start itself
+                + "[ -n \"${LI_ROOM:-}\" ] && [ \"$1\" = install ] && exec 0<&1 1>/dev/null\n"
                 + "case \"$1\" in\n"
                 + "status)\n"
                 + "  if [ -e \"$M/install_status\" ]; then echo installed; [ -e \"$M/one_shot_boot\" ] && echo enabled || echo disabled;\n"
@@ -144,6 +148,7 @@ final class FakeProjector implements Host {
                 + "  rm -f \"$D/userdata_gsi.img.0000\"; dd if=/dev/null of=\"$D/userdata_gsi.img.0000\" bs=1 seek=\"$ud\" 2>/dev/null\n"
                 + "  echo fresh >\"$D/userdata_content\"\n"
                 + "  echo ok >\"$M/install_status\"\n"
+                + "  [ -n \"${LI_ROOM:-}\" ] && { echo 0 >\"$M/install_status\"; echo 1 >\"$M/one_shot_boot\"; }\n"
                 + "  echo 'Install finished' ;;\n"
                 // AOSP gsi_tool create-partition: the system alone, the userdata stays (no_create_partition: a gsi_tool
                 // without the command; fail_replace: gsid fails after it deleted the old system)
@@ -255,6 +260,7 @@ final class FakeProjector implements Host {
         if (!rd.isDirectory() && !rd.mkdirs()) throw new IOException("mkdir " + rd);
         File sc = new File(rd, "lumen_installer.sh");
         Files.copy(new File(script).toPath(), sc.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(new File(new File(script).getAbsoluteFile().getParentFile(), "lumen_jump.sh").toPath(), new File(rd, "lumen_jump.sh").toPath(), StandardCopyOption.REPLACE_EXISTING);
         // as the app: the picture copy script (assets/lumen_carry.sh) next to it
         File carry = new File(rd, "lumen_carry.sh");
         File carrySrc = new File(new File(script).getAbsoluteFile().getParentFile(), "lumen_carry.sh");

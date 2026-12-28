@@ -3255,6 +3255,45 @@ public final class LiTests {
             CAT.remove("makers");
             publishCatalog();
         });
+        test("jump: a stock system that cannot start a trial: every job runs in the room, its module comes once and only with the sum of the list, the trial is armed", () -> {
+            resetServer();
+            publish(HB(), IMG_PLAIN, new Pub());
+            Map<String, Object> row = ixEntry(CAT, "G0130");
+            byte[] module = Bytes.utf8("a kernel module");
+            File there = new File(GH, "z9x-hb-jump/start.ko");
+            there.getParentFile().mkdirs();
+            Bytes.writeFile(there, module);
+            String start = "{\"route\": \"jump\", \"module\": \"" + base() + "z9x-hb-jump/start.ko\", \"size\": " + module.length + ", \"sha256\": \""
+                    + Bytes.sha256Hex(module) + "\", \"args\": [\"wdt=60\", \"dtb_at=0x23000000\"], \"kernels\": [\"" + "a".repeat(64) + "\", \"" + "b".repeat(64)
+                    + "\"], \"metadata\": \"cache\"}";
+            row.put("start", ixMap(start));
+            publishCatalog();
+            FakeProjector fp = projector("jump_ok", "G0130");
+            Rec r = new Rec();
+            Engine e = engine(fp, r);
+            check(e.check() && e.prepareAll() && e.start(), "the trial is written: " + r);
+            String calls = Bytes.utf8(Files.readAllBytes(fp.calls.toPath()));
+            check(calls.contains("room /mnt/lumen_room ") && calls.contains("/cache") && calls.contains("gsi_tool install"), "in the room: " + calls);
+            check(fp.lastConf.contains("JUMP_SHA=" + Bytes.sha256Hex(module) + "\n") && fp.lastConf.contains("JUMP_ARGS=wdt=60,dtb_at=0x23000000\n")
+                    && fp.lastConf.contains("JUMP_META=cache\n") && fp.lastConf.contains("JUMP_KERNELS=" + "a".repeat(64) + "," + "b".repeat(64) + "\n"), "job: " + fp.lastConf);
+            // a module with another sum: no root job at all
+            Bytes.writeFile(there, Bytes.utf8("another module!"));
+            FakeProjector fb = projector("jump_bad", "G0130");
+            Rec rb = new Rec();
+            check(!engine(fb, rb).check() && fb.rootActions.isEmpty(), "another module: " + rb + " " + fb.rootActions);
+            // a projector beside it has none of it
+            for (String[] bad : new String[][] {{"\"jump\"", "\"walk\""}, {"wdt=60", "wdt=60 rm"}, {"\"cache\"", "\"../x\""}, {"\"size\": ", "\"size\": -"}}) {
+                row.put("start", ixMap(start.replace(bad[0], bad[1])));
+                publishCatalog();
+                FakeProjector fw = projector("jump_word", "G0130");
+                check(!engine(fw, new Rec()).check() && fw.rootActions.isEmpty(), "taken: " + bad[1]);
+            }
+            row.remove("start");
+            publishCatalog();
+            FakeProjector fn = projector("jump_none", "G0130");
+            Rec rn = new Rec();
+            check(engine(fn, rn).check() && !fn.lastConf.contains("JUMP"), "no start in the list: " + fn.lastConf);
+        });
         test("catalog-v3: the match rules and the stock system keys are checked (root route, properties, files, note), a model code of capitals and digits and a stock version without v are taken", () -> {
             Map<String, Object> c = ixMap(testCatalogJson());
             Map<String, Object> j = ixMap(toJson(ixEntry(c, "G0155")).replace("\"v1.1.42\"", "\"1.1.52.6\""));
