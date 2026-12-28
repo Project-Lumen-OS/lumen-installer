@@ -3265,7 +3265,7 @@ public final class LiTests {
             Bytes.writeFile(there, module);
             String start = "{\"route\": \"jump\", \"module\": \"" + base() + "z9x-hb-jump/start.ko\", \"size\": " + module.length + ", \"sha256\": \""
                     + Bytes.sha256Hex(module) + "\", \"args\": [\"wdt=60\", \"dtb_at=0x23000000\"], \"kernels\": [\"" + "a".repeat(64) + "\", \"" + "b".repeat(64)
-                    + "\"], \"metadata\": \"cache\"}";
+                    + "\"], \"keep\": [\"debugserver\", \"feeder\"], \"metadata\": \"cache\"}";
             row.put("start", ixMap(start));
             publishCatalog();
             FakeProjector fp = projector("jump_ok", "G0130");
@@ -3275,7 +3275,7 @@ public final class LiTests {
             String calls = Bytes.utf8(Files.readAllBytes(fp.calls.toPath()));
             check(calls.contains("room /mnt/lumen_room ") && calls.contains("/cache") && calls.contains("gsi_tool install"), "in the room: " + calls);
             check(fp.lastConf.contains("JUMP_SHA=" + Bytes.sha256Hex(module) + "\n") && fp.lastConf.contains("JUMP_ARGS=wdt=60,dtb_at=0x23000000\n")
-                    && fp.lastConf.contains("JUMP_META=cache\n") && fp.lastConf.contains("JUMP_KERNELS=" + "a".repeat(64) + "," + "b".repeat(64) + "\n"), "job: " + fp.lastConf);
+                    && fp.lastConf.contains("JUMP_META=cache\n") && fp.lastConf.contains("JUMP_KEEP=debugserver,feeder\n") && fp.lastConf.contains("JUMP_KERNELS=" + "a".repeat(64) + "," + "b".repeat(64) + "\n"), "job: " + fp.lastConf);
             // a module with another sum: no root job at all
             Bytes.writeFile(there, Bytes.utf8("another module!"));
             FakeProjector fb = projector("jump_bad", "G0130");

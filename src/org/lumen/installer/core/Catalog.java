@@ -46,7 +46,7 @@ import java.util.regex.Pattern;
  *          else trigger_prop=1); {"route": "adb"}: the stock system's own debugging over the network, where it needs
  *          no key and may run as root (AdbShell). Absent: no root route, nothing is written.
  *   "start": {"route": "jump", "module": URL, "size": N, "sha256": HEX, "args": [WORD...], "kernels": [HEX...],
- *          "metadata": PARTITION}: the stock system cannot start a trial itself, so its kernel is started once more with
+ *          "keep": [SERVICE...], "metadata": PARTITION}: the stock system cannot start a trial itself, so its kernel is started once more with
  *          a ramdisk that can (assets/lumen_jump.sh). Absent: the usual restart. An app that does not know the key finds
  *          no place for a trial on such a projector and writes nothing
  *   "product_prop": P      the property the row's "product" is checked against; "config_file": PATH the file a
@@ -254,10 +254,10 @@ public final class Catalog {
 
     /** How a trial starts on a stock system that cannot start one by a restart (see the class comment). */
     public static final class Start {
-        public final String module, sha256, args, kernels, metadata;
+        public final String module, sha256, args, kernels, keep, metadata;
         public final long size;
-        Start(String module, long size, String sha256, String args, String kernels, String metadata) {
-            this.module = module; this.size = size; this.sha256 = sha256; this.args = args; this.kernels = kernels; this.metadata = metadata;
+        Start(String module, long size, String sha256, String args, String kernels, String keep, String metadata) {
+            this.module = module; this.size = size; this.sha256 = sha256; this.args = args; this.kernels = kernels; this.keep = keep; this.metadata = metadata;
         }
     }
 
@@ -524,7 +524,7 @@ public final class Catalog {
         long size = Long.parseLong(Json.num(r, "size"));
         if (size <= 0 || size > MAX_MODULE) throw new IllegalArgumentException(what + " start size " + size);
         return new Start(https(r, "module", local), size, match(r, "sha256", SHA), words(r, "args", ARG, what), words(r, "kernels", SHA, what),
-                match(r, "metadata", PARTITION));
+                words(r, "keep", SERVICE, what), match(r, "metadata", PARTITION));
     }
 
     /** a list of words of one kind, joined by commas as the root script reads them */

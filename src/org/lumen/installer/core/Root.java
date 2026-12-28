@@ -24,7 +24,7 @@ public final class Root {
     public static final String[] ACTIONS = { "probe", "install", "replace", "next", "enable", "remove", "reboot", "dump" };
     public static final String[] KEYS = { "IMG", "TAIL", "IMG_SIZE", "TAIL_SIZE", "TOTAL", "USERDATA", "IMG_SHA",
                                           "TAIL_SHA", "NEED_KIB", "MODEL", "MODEL_PROP", "PRODUCT_PROP", "CONFIG_FILE",
-                                          "SETTINGS_PKG", "SHOW", "STATS", "JUMP_MODULE", "JUMP_SHA", "JUMP_ARGS", "JUMP_KERNELS",
+                                          "SETTINGS_PKG", "SHOW", "STATS", "JUMP_MODULE", "JUMP_SHA", "JUMP_ARGS", "JUMP_KERNELS", "JUMP_KEEP",
                                           "JUMP_META" };
 
     public static final class Job {

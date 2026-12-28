@@ -79,7 +79,7 @@ FSROOT=${LI_ROOT:-}
 
 NONCE=
 ACTION=
-for k in IMG TAIL IMG_SIZE TAIL_SIZE TOTAL USERDATA IMG_SHA TAIL_SHA NEED_KIB MODEL MODEL_PROP PRODUCT_PROP CONFIG_FILE SETTINGS_PKG SHOW JUMP_MODULE JUMP_SHA JUMP_ARGS JUMP_KERNELS JUMP_META; do eval "J_$k="; done
+for k in IMG TAIL IMG_SIZE TAIL_SIZE TOTAL USERDATA IMG_SHA TAIL_SHA NEED_KIB MODEL MODEL_PROP PRODUCT_PROP CONFIG_FILE SETTINGS_PKG SHOW JUMP_MODULE JUMP_SHA JUMP_ARGS JUMP_KERNELS JUMP_KEEP JUMP_META; do eval "J_$k="; done
 
 out() { echo "$*" >>"$STATUS" 2>/dev/null; }
 kv() { out "KV $1=$2"; }
@@ -109,7 +109,7 @@ while IFS='=' read -r k v; do
   case "$k" in
     ACTION) case "$v" in probe|install|replace|next|enable|remove|reboot|dump) ACTION=$v ;; esac ;;
     NONCE) case "$v" in [0-9a-f]*) NONCE=$v ;; esac ;;
-    IMG|TAIL|IMG_SIZE|TAIL_SIZE|TOTAL|USERDATA|IMG_SHA|TAIL_SHA|NEED_KIB|MODEL|MODEL_PROP|PRODUCT_PROP|CONFIG_FILE|SETTINGS_PKG|SHOW|STATS|JUMP_MODULE|JUMP_SHA|JUMP_ARGS|JUMP_KERNELS|JUMP_META) eval "J_$k=\$v" ;;
+    IMG|TAIL|IMG_SIZE|TAIL_SIZE|TOTAL|USERDATA|IMG_SHA|TAIL_SHA|NEED_KIB|MODEL|MODEL_PROP|PRODUCT_PROP|CONFIG_FILE|SETTINGS_PKG|SHOW|STATS|JUMP_MODULE|JUMP_SHA|JUMP_ARGS|JUMP_KERNELS|JUMP_KEEP|JUMP_META) eval "J_$k=\$v" ;;
   esac
 done <"$JOB"
 [ -n "$NONCE" ] || NONCE=-
@@ -242,10 +242,14 @@ image_checks() {
   [ "$(sha "$J_TAIL")" = "$J_TAIL_SHA" ] || fail sha "tail"
   [ "$(sha "$J_IMG")" = "$J_IMG_SHA" ] || fail sha "image"
 }
+# arms one start of the trial, the exit code in RC. The gsi_tool of Android 11 arms it with the install itself and has nothing to enable then
+arm_once() {
+  RC=0
+  [ -e "$METADATA/gsi/dsu/one_shot_boot" ] && [ "$(cat "$METADATA/gsi/dsu/install_status" 2>/dev/null)" = 0 ] || log_cmd gsi_tool enable --single-boot
+}
 # the trial written: one boot armed (removed again when that fails), the picture settings for its first start
 arm_trial() {
-  # the gsi_tool of Android 11 arms one start with the install itself, and has nothing to enable then
-  [ -e "$METADATA/gsi/dsu/one_shot_boot" ] && [ "$(cat "$METADATA/gsi/dsu/install_status" 2>/dev/null)" = 0 ] && RC=0 || log_cmd gsi_tool enable --single-boot
+  arm_once
   if [ "$RC" != 0 ]; then
     log_cmd gsi_tool wipe
     fail gsi_enable "rc $RC"
@@ -372,7 +376,7 @@ enable)
   write_allowed || fail not_allowed "model $(model), job ${J_MODEL:-none}"
   [ "$(prop ro.gsid.image_running)" = 1 ] && fail trial_running
   gsi_installed || fail not_installed
-  log_cmd gsi_tool enable --single-boot
+  arm_once
   [ "$RC" = 0 ] || fail gsi_enable "rc $RC"
   [ -e "$METADATA/gsi/dsu/one_shot_boot" ] || fail one_shot_missing
   kv armed 1

@@ -1694,7 +1694,7 @@ public final class Engine {
             l.log("the start module: " + e.getMessage());
             return false;
         }
-        j.put("JUMP_MODULE", f.getPath()).put("JUMP_SHA", s.sha256).put("JUMP_ARGS", s.args).put("JUMP_KERNELS", s.kernels).put("JUMP_META", s.metadata);
+        j.put("JUMP_MODULE", f.getPath()).put("JUMP_SHA", s.sha256).put("JUMP_ARGS", s.args).put("JUMP_KERNELS", s.kernels).put("JUMP_KEEP", s.keep).put("JUMP_META", s.metadata);
         return true;
     }
 
