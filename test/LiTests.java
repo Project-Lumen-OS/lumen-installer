@@ -1944,6 +1944,25 @@ public final class LiTests {
                         && r.log.contains("gsi_tool: half an install"), tag + r.failDetail + " " + r.log);
             }
         });
+        test("script: the bar that the trial tool draws in front of its error in the same line (a carriage return, a step, colours) is no reason", () -> {
+            StringBuilder bar = new StringBuilder();
+            for (int i = 0; i <= 80; i++) bar.append(String.format("\r%-15s%6d%% \u001b[32m[%s%s\u001b[0m\u001b[32m]\u001b[0m", "write system", i * 100 / 80, "=".repeat(i), "-".repeat(80 - i)));
+            for (String sh : shells()) {
+                FakeProjector fp = projector("bar_" + new File(sh).getName(), "G0130");
+                fp.shell = sh;
+                for (String[] c : new String[][] {
+                        { bar + "Could not commit live image data: error code 1\n", "rc 74, Could not commit live image data: error code 1" },
+                        { bar + "Could not commit [80%] of it\n" + bar + "\n", "rc 74, Could not commit [80%] of it" },
+                        { "no bytes left in stream\n" + bar, "rc 74, no bytes left in stream" },
+                        { bar + "\n", "rc 74" } }) {
+                    Bytes.writeFile(new File(fp.root, "fail_half"), Bytes.utf8(c[0]));
+                    Root.Job j = roomJob(fp, "install");
+                    j.params.remove("JUMP_META");
+                    Root.Result r = script(fp, j);
+                    check("gsi_install".equals(r.failCode) && c[1].equals(r.failDetail), sh + ": " + r.failCode + " [" + r.failDetail + "] and not " + c[1]);
+                }
+            }
+        });
         test("room: files that the wipe after a failed install has left are seen and named, in the data and in the metadata; the next install clears them first", () -> {
             for (String sh : shells()) {
                 FakeProjector fp = projector("room_left_" + new File(sh).getName(), "G0130");

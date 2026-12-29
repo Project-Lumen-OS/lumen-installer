@@ -160,9 +160,17 @@ snap_devs() {
   done
 }
 now() { date '+%m-%d %H:%M:%S.000' 2>/dev/null; }   # as logcat -t takes it
-cmd_said() {  # what a command left in $t: every line as LOG with its name $1, the last one in SAID
+CR=$(printf '\r'); PLAIN=$(printf '\033[0m')
+# what a command left in $t: every line as LOG with its name $1, the last words in SAID. gsi_tool draws its bar again and
+# again in one line, each time behind a carriage return and with the end of its colours last; its error comes right behind it
+cmd_said() {
   SAID=
-  while IFS= read -r l; do [ -n "$l" ] && { say "$1: $l"; SAID=$l; }; done <"$t"
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    say "$1: $l"
+    l=${l##*"$CR"}; l=${l##*"$PLAIN"}
+    [ -z "$l" ] || SAID=$l
+  done <"$t"
   rm -f "$t"
 }
 log_cmd() {  # run a command, every output line as LOG, its exit code in RC, its last line in SAID, its start in SINCE
