@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Noncommercial-1.0.0
 package org.lumen.report;
 
+import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -108,7 +108,12 @@ public final class Scrubber {
         insertLiteral(v, token);
         // the same name URL-encoded ("Cafe 5G" -> "Cafe+5G" / "Cafe%205G", non-ASCII as %XX), as wpa_supplicant
         // logs it in id_str; same token
-        String enc = URLEncoder.encode(v, StandardCharsets.UTF_8);
+        String enc;
+        try {
+            enc = URLEncoder.encode(v, "UTF-8");   // the form with a Charset came with Android 13
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
         if (!enc.equals(v)) {
             insertLiteral(enc, token);
             if (enc.indexOf('+') >= 0) insertLiteral(enc.replace("+", "%20"), token);
