@@ -69,9 +69,6 @@ public class MainActivity extends Activity {
     /** "start the trial anyway": a row with the check on the right and the warning under it */
     LinearLayout forceBox, forceRow;
     CheckBox forceCheck;
-    /** the statistics switch of this app (Engine.statsOn): shown before any start, carried into Lumen OS Live */
-    LinearLayout statsRow;
-    CheckBox statsCheck;
     ImageView[] stepMark = new ImageView[5];
     TextView[] stepName = new TextView[5], stepInfo = new TextView[5];
     ProgressBar bar;
@@ -141,12 +138,8 @@ public class MainActivity extends Activity {
         forceBox.addView(forceWarn, noteLp());
         forceBox.setVisibility(View.GONE);
         left.addView(forceBox, lp(0, dp(12), 0, 0));
-        // the statistics switch: before Lumen OS Live starts; Lumen OS Live and the installed system
-        // start with the same choice (lumen-privacy Choice), so with it off nothing is sent from their first boot on
-        statsCheck = new CheckBox(this);
-        statsCheck.setChecked(WorkService.engine(this).statsOn());
-        statsRow = checkRow(R.string.stats_toggle, statsCheck, this::toggleStats);
-        left.addView(statsRow, lp(0, dp(12), 0, 0));
+        // the start sends one anonymous message (Engine.livePing). There is no switch for it, so it says here what goes and why
+        left.addView(text(getString(R.string.stats_title), 14, TEXT), lp(0, dp(12), 0, 0));
         left.addView(note(R.string.stats_hint), noteLp());
         // the messages take the room between the warning and the choices: the newest ones that fit (fitStatus), so
         // the choices and the buttons always keep their place
@@ -530,17 +523,10 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    /** A grey note under a row (the warning of start anyway, the statistics hint) and its place. */
+    /** A grey note under a row (the warning of start anyway, what the statistics are) and its place. */
     TextView note(int res) { return text(getString(res), 12, DIM); }
 
     LinearLayout.LayoutParams noteLp() { return lp(dp(4), dp(6), 0, 0); }
-
-    /** The statistics switch: kept by the engine, sent with the next start (job key STATS). */
-    void toggleStats() {
-        Engine e = WorkService.engine(this);
-        e.setStatsOn(!e.statsOn());
-        statsCheck.setChecked(e.statsOn());
-    }
 
     /** "start the trial anyway" on or off: the verdict and the build follow at once, nothing ran yet */
     void toggleForce() {
