@@ -24,23 +24,60 @@ jump_room() {
   LI_ROOM=1 exec unshare -m sh -c '
     mount -o rslave none / && ! grep -q shared: /proc/self/mountinfo || { echo "LUMENINST_FAIL - room mounts" >>"$2"; exit 1; }
     R=$1; mkdir -p "$R" && mount -t tmpfs -o mode=755 tmpfs "$R" || exit 1
-    # mount does not take along what is mounted inside a folder here, so each one is bound by itself
-    P=$(while read -r a b c d m r; do echo "$m"; done </proc/self/mountinfo | grep -E "^/(vendor|data|dev|proc|sys|apex|linkerconfig|cache|config|acct|storage)(/|$)")
+    # mount does not take along what is mounted inside a folder here, so each one is bound by itself. Of /mnt only what the maker has mounted there: the settings of the model
+    P=$(while read -r a b c d m r; do echo "$m"; done </proc/self/mountinfo | grep -E "^/(vendor|mnt/vendor|data|dev|proc|sys|apex|linkerconfig|cache|config|acct|storage)(/|$)")
     for d in system vendor data dev proc sys apex linkerconfig cache mnt odm config acct storage; do [ -d "/$d" ] && mkdir "$R/$d"; done
     mount -o bind /system "$R/system" || exit 1
-    for m in $P; do [ -e "$R$m" ] || continue; mount -o bind "$m" "$R$m" || { echo "LUMENINST_FAIL - room $m" >>"$2"; exit 1; }; done
+    for m in $P; do case $m in /mnt/*) mkdir -p "$R$m" ;; esac; [ -e "$R$m" ] || continue; mount -o bind "$m" "$R$m" || { echo "LUMENINST_FAIL - room $m" >>"$2"; exit 1; }; done
     for l in bin etc product system_ext; do [ -e "/$l" ] && ln -s "$(readlink "/$l")" "$R/$l"; done
     M=$(while read -r dev at rest; do [ "$(readlink -f "$dev")" = "$(readlink -f "$3")" ] && { echo "$at"; break; }; done </proc/mounts)
     [ -n "$M" ] && mkdir "$R/metadata" && mount -o bind "$M" "$R/metadata" || { echo "LUMENINST_FAIL - room metadata" >>"$2"; exit 1; }
     mkdir -p "$R/metadata/gsi/dsu" /data/gsi/dsu
     # Android deletes this mark at each start of the maker system, but the first stage of this one has no /metadata to do it in
     [ "$(getprop ro.gsid.image_running)" = 1 ] || rm -f "$R/metadata/gsi/dsu/booted"
-    chroot "$R" /system/bin/gsid & g=$!
     chroot "$R" /system/bin/sh "$4"; rc=$?
-    kill $g 2>/dev/null
+    # the trial service of the last call may still run (gsid_fresh)
+    for p in $(pidof gsid); do [ "$(readlink "/proc/$p/root")" = "$R" ] && kill "$p"; done
     exit $rc
   ' room "$ROOM" "$STATUS" "$BYNAME/$J_JUMP_META" "$1"
 }
+
+# The trial service of Android 11 ends by itself: every 5 seconds the service manager looks whether it still has a client,
+# and it ends when the last one has gone. The next call of the trial tool then gets one that init starts, outside the room,
+# where there is no /metadata (1.0.18 failed that way: a question for the state, then the sum of the image, then the
+# install). One that has had no client yet does not end. So in the room every call of the tool gets a new one that nobody
+# has asked before.
+#   before its start: the old one is dead and its name out of the list of services, or the new one is refused and crashes
+#   after it: its thread for calls is there, which comes when it is registered. "service check" must not ask it: that
+#   counts as a client
+gsid_fresh() (
+  for try in 1 2 3; do
+    setprop ctl.stop gsid
+    n=0
+    while old=$(pidof gsid); [ -n "$old" ] || service check gsiservice | grep -q ': found'; do
+      [ $n -lt 50 ] || exit 1
+      # shellcheck disable=SC2046,SC2086 # several numbers
+      [ -z "$old" ] || kill $([ $n -lt 25 ] || echo -9) $old
+      sleep 0.1; n=$((n + 1))
+    done
+    gsid </dev/null >/dev/null 2>&1 & g=$!
+    n=0
+    while [ $n -lt 50 ] && kill -0 $g; do
+      grep -q '^Binder:' "${LI_PROC:-/proc}/$g/task/"*/comm && exit 0
+      sleep 0.1; n=$((n + 1))
+    done
+    kill -9 $g
+  done
+  exit 1
+)
+# the code of a trial tool that was not even started, because the trial service of the room does not answer
+NO_GSID=90
+if [ -n "${LI_ROOM:-}" ] && have gsi_tool; then
+  gsi_tool() {
+    gsid_fresh </dev/null >/dev/null 2>&1 || { echo "the trial service does not answer" >&2; return $NO_GSID; }
+    command gsi_tool "$@"
+  }
+fi
 
 # u32 little endian at byte $2 of file $1
 u32() { od -An -tu4 -j"$2" -N4 "$1" | tr -d ' '; }

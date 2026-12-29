@@ -23,6 +23,9 @@ import java.util.Map;
  * (assets/lumen_installer.sh) run under /bin/sh (or the shell a test names: mksh is the stock sh) with the LI_* path
  * overrides. The stub gsi_tool keeps what it was
  * fed on stdin in data/gsi/dsu/system_gsi.img, so a test can check the exact stream gsid would have installed.
+ * In the room of lumen_jump.sh the trial service is that of Android 11 at its worst: gsid answers one client and is gone
+ * for the next one, which then gets one that init has started outside the room (it sees no /metadata: an install fails,
+ * a wipe says that all is well and removes nothing).
  */
 final class FakeProjector implements Host {
     final File root, files, bin, calls;
@@ -108,11 +111,36 @@ final class FakeProjector implements Host {
         exe(new File(bin, "id"), "#!/bin/sh\n[ -f \"$FAKE/uid\" ] && cat \"$FAKE/uid\" || echo 0\n");
         exe(new File(bin, "df"), "#!/bin/sh\n# df -k PATH\n"
                 + "k=$(cat \"$FAKE/df_kib\")\n"
+                // df_trial: the files of a trial take their room from it
+                + "[ -e \"$FAKE/df_trial\" ] && k=$((k - $(du -sk \"$FAKE/data/gsi/dsu\" | awk '{print $1}')))\n"
                 + "echo 'Filesystem 1K-blocks Used Available Use% Mounted on'\n"
                 + "echo \"/dev/block/mmcblk0p37 60000000 1000 $k 1% $2\"\n");
         exe(new File(bin, "sha256sum"), "#!/bin/sh\nexec shasum -a 256 \"$@\"\n");
-        // the room of assets/lumen_jump.sh: its mounts need a real root, so the fake only runs the script a second time, as the room does
-        exe(new File(bin, "unshare"), "#!/bin/sh\necho \"room $6 $8\" >>\"$FAKE/calls\"\nexec sh \"$9\"\n");
+        // the room of assets/lumen_jump.sh: its mounts need a real root, so the fake runs only the end of its text: the script a second time and what comes after it
+        exe(new File(bin, "unshare"), "#!/bin/sh\necho \"room $6 $8\" >>\"$FAKE/calls\"\n"
+                + "end=$(printf '%s\\n' \"$4\" | sed -n '/^ *chroot .* \\/system\\/bin\\/sh /,$p')\n[ -n \"$end\" ] || exit 1\n"
+                + "exec sh -c \"R=\\$1; $end\" \"$5\" \"$6\" \"$7\" \"$8\" \"$9\"\n");
+        // the waits for the trial service are of 0.1 s: here a hundredth, and none for one that never answers
+        exe(new File(bin, "sleep"), "#!/bin/sh\n[ \"$1\" = 0.1 ] && { [ -e \"$FAKE/gsid_dumb\" ] && exit 0; set -- 0.01; }\n"
+                + "for s in /usr/bin/sleep /bin/sleep; do [ -x $s ] && exec $s \"$@\"; done\n");
+        exe(new File(bin, "chroot"), "#!/bin/sh\nshift; [ \"$1\" = /system/bin/sh ] && shift\nexec sh \"$@\"\n");
+        exe(new File(bin, "setprop"), "#!/bin/sh\necho \"setprop $*\" >>\"$FAKE/calls\"\n");
+        // gsid.pids: every one that was started; proc/PID/task: its threads, the one for calls when it is registered
+        // (gsid_dumb: never); gsid.fresh: registered and nobody has asked it yet; gsid.listed: its name is in the list of
+        // services, for that many more questions after its death. A start under a listed name is refused and crashes, with
+        // the thread of the crash handler (gsid_crash_once: the first start does so in any case)
+        exe(new File(bin, "gsid"), "#!/bin/sh\nF=$FAKE; T=$F/proc/$$/task\necho $$ >>\"$F/gsid.pids\"\nmkdir -p \"$T/$$\" \"$T/2\"; echo gsid >\"$T/$$/comm\"\n"
+                + "if [ -e \"$F/gsid.listed\" ] || [ -e \"$F/gsid_crash_once\" ]; then rm -f \"$F/gsid_crash_once\"; echo gsid >\"$T/2/comm\"; echo 'gsid crashed' >>\"$F/calls\"; exit 134; fi\n"
+                + "[ -e \"$F/gsid_dumb\" ] || { echo 2 >\"$F/gsid.listed\"; echo $$ >\"$F/gsid.fresh\"; echo \"Binder:$$_1\" >\"$T/2/comm\"; }\nexec sleep 60\n");
+        exe(new File(bin, "service"), "#!/bin/sh\nF=$FAKE\n[ \"$*\" = 'check gsiservice' ] || exit 1\nrm -f \"$F/gsid.fresh\"\n"
+                + "[ -e \"$F/gsid.listed\" ] || { echo 'Service gsiservice: not found'; exit 0; }\necho 'Service gsiservice: found'\n"
+                + "pidof gsid >/dev/null && exit 0\nn=$(cat \"$F/gsid.listed\"); [ \"$n\" -gt 1 ] && echo $((n - 1)) >\"$F/gsid.listed\" || rm \"$F/gsid.listed\"\n");
+        exe(new File(bin, "pidof"), "#!/bin/sh\n[ \"$1\" = gsid ] || exit 1\nr=1\n"
+                + "for p in $(cat \"$FAKE/gsid.pids\" 2>/dev/null); do case $(ps -o stat= -p \"$p\" 2>/dev/null) in ''|Z*) ;; *) echo \"$p\"; r=0 ;; esac; done\nexit $r\n");
+        // the root of a gsid: the room, or that of the system for the one named in gsid.outside
+        exe(new File(bin, "readlink"), "#!/bin/sh\ncase \"$*\" in\n"
+                + "/proc/*/root) p=${1#/proc/}; grep -qx \"${p%/root}\" \"$FAKE/gsid.outside\" 2>/dev/null && echo / || echo /mnt/lumen_room ;;\n"
+                + "*) for r in /usr/bin/readlink /bin/readlink; do [ -x $r ] && exec $r \"$@\"; done ;;\nesac\n");
         exe(new File(bin, "reboot"), "#!/bin/sh\necho \"reboot $*\" >>\"$FAKE/calls\"\n");
         // the activity manager: what the root job asked it to open
         exe(new File(bin, "am"), "#!/bin/sh\necho \"am $*\" >>\"$FAKE/calls\"\n");
@@ -126,6 +154,14 @@ final class FakeProjector implements Host {
         exe(new File(bin, "gsi_tool"), "#!/bin/sh\n"
                 + "F=$FAKE; D=$F/data/gsi/dsu; M=$F/metadata/gsi/dsu\n"
                 + "echo \"gsi_tool $*\" >>\"$F/calls\"\n"
+                + "if [ -n \"${LI_ROOM:-}\" ]; then\n"
+                + "  if [ -e \"$F/gsid.fresh\" ] && [ \"$(pidof gsid)\" = \"$(cat \"$F/gsid.fresh\")\" ]; then rm \"$F/gsid.fresh\"\n"
+                + "  else\n"
+                + "    echo \"outside $1\" >>\"$F/calls\"\n"
+                + "    case \"$1\" in status) echo normal ;; wipe) echo 'successfully removed' ;; *) echo 'Could not open DSU installation: error code 1' >&2; exit 1 ;; esac\n"
+                + "    exit 0\n"
+                + "  fi\n"
+                + "fi\n"
                 // in the room it is that of Android 11: the image comes by descriptor 1, and the install arms one start itself
                 + "[ -n \"${LI_ROOM:-}\" ] && [ \"$1\" = install ] && exec 0<&1 1>/dev/null\n"
                 + "case \"$1\" in\n"
@@ -133,6 +169,8 @@ final class FakeProjector implements Host {
                 + "  if [ -e \"$M/install_status\" ]; then echo installed; [ -e \"$M/one_shot_boot\" ] && echo enabled || echo disabled;\n"
                 + "  else echo normal; fi ;;\n"
                 + "install)\n"
+                // fail_half: with a part of the files there already, in the words of that file when it has any
+                + "  if [ -e \"$F/fail_half\" ]; then echo half >\"$D/userdata_gsi.img.0000\"; cat >/dev/null; if [ -s \"$F/fail_half\" ]; then cat \"$F/fail_half\"; else echo 'half an install'; fi >&2; exit 74; fi\n"
                 + "  if [ -e \"$F/fail_install\" ]; then cat >/dev/null; echo 'injected install failure' >&2; exit 1; fi\n"
                 + "  shift; size=; ud=; nr=0\n"
                 + "  while [ $# -gt 0 ]; do case \"$1\" in --gsi-size) size=$2; shift ;; --userdata-size) ud=$2; shift ;; --no-reboot) nr=1 ;; esac; shift; done\n"
@@ -148,7 +186,7 @@ final class FakeProjector implements Host {
                 + "  rm -f \"$D/userdata_gsi.img.0000\"; dd if=/dev/null of=\"$D/userdata_gsi.img.0000\" bs=1 seek=\"$ud\" 2>/dev/null\n"
                 + "  echo fresh >\"$D/userdata_content\"\n"
                 + "  echo ok >\"$M/install_status\"\n"
-                + "  [ -n \"${LI_ROOM:-}\" ] && { echo 0 >\"$M/install_status\"; echo 1 >\"$M/one_shot_boot\"; }\n"
+                + "  [ -n \"${LI_ROOM:-}\" ] && { echo 0 >\"$M/install_status\"; echo 1 >\"$M/one_shot_boot\"; echo dsu >\"$M/active\"; }\n"
                 + "  echo 'Install finished' ;;\n"
                 // AOSP gsi_tool create-partition: the system alone, the userdata stays (no_create_partition: a gsi_tool
                 // without the command; fail_replace: gsid fails after it deleted the old system)
@@ -171,7 +209,8 @@ final class FakeProjector implements Host {
                 + "  [ -e \"$F/enable_no_flag\" ] && exit 0\n"
                 + "  [ \"$2\" = --single-boot ] && echo 1 >\"$M/one_shot_boot\"\n"
                 + "  echo 'Live image enabled' ;;\n"
-                + "wipe) rm -f \"$D\"/* \"$M\"/*; echo 'wiped' ;;\n"
+                // the wipe of Android 11 leaves the name of the last trial
+                + "wipe) if [ -e \"$F/wipe_nothing\" ]; then :; elif [ -e \"$F/wipe_once_nothing\" ]; then rm \"$F/wipe_once_nothing\"; elif [ -n \"${LI_ROOM:-}\" ]; then find \"$D\" \"$M\" -type f ! -name active -exec rm {} +; else rm -f \"$D\"/* \"$M\"/*; fi; echo 'wiped' ;;\n"
                 + "*) echo \"unknown $1\" >&2; exit 2 ;;\n"
                 + "esac\n");
     }
@@ -359,6 +398,7 @@ final class FakeProjector implements Host {
         env.put("LI_MOUNTS", new File(root, "proc_mounts").getAbsolutePath());
         env.put("LI_CACHE", new File(root, "cache").getAbsolutePath());
         env.put("LI_PSTORE", new File(root, "sys/fs/pstore").getAbsolutePath());
+        env.put("LI_PROC", new File(root, "proc").getAbsolutePath());
         env.putAll(extraEnv);
         try {
             Process p = pb.start();

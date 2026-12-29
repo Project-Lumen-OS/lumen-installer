@@ -591,6 +591,9 @@ public final class Engine {
             l.log("super size unknown, assuming 10 GiB for the space check");
         }
         dataFreeBytes = pr.kvLong("data_free_kib", 0) * 1024;
+        // what a failed start has left: the root job of the next one removes it before it looks at the free space
+        long left = Math.max(0, pr.kvLong("trial_left_kib", 0)) * 1024;
+        if (left > 0) l.log("files of a failed start, " + mb(left) + " MB, removed by the next one");
         virtualAb = "1".equals(pr.kv("virtual_ab"));
         set("super.kib", String.valueOf(superBytes / 1024));
         set("virtual_ab", virtualAb ? "1" : "0");
@@ -686,7 +689,7 @@ public final class Engine {
         // downloaded, and a margin.
         long have = ParallelDownload.have(imageFile(), imageSize);
         plan(imageSize, have, keeping);
-        long free = Math.min(dataFreeBytes, host.freeBytes(dir));
+        long free = Math.min(dataFreeBytes, host.freeBytes(dir)) + left;
         set("need.bytes", String.valueOf(needData));
         set("free.bytes", String.valueOf(free));
         saveState();
@@ -1386,7 +1389,7 @@ public final class Engine {
                 .put("MODEL", det.model.code);
         Root.Result r = runRoot(j, cfg.rootTimeoutMs);
         if (r == null) return fail(InstallStep.START, Msg.ROOT_UNAVAILABLE);
-        if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, r.failCode.isEmpty() ? "timeout" : r.failCode);
+        if (!r.done) return fail(InstallStep.START, "1".equals(r.kv("trial_left")) ? Msg.START_FAILED_LEFT : Msg.START_FAILED, startWhy(r));
         keeping = false;
         set("trial.version", version);
         set("trial.model", det.model.code);
@@ -1416,7 +1419,7 @@ public final class Engine {
         if (state("trial.version").isEmpty() || !det.model.code.equals(state("trial.model"))) return fail(InstallStep.START, Msg.NOT_READY);
         Root.Result r = runRoot(withChoice(new Root.Job("enable", Root.newNonce())).put("MODEL", det.model.code), cfg.probeTimeoutMs);
         if (r == null) return fail(InstallStep.START, Msg.ROOT_UNAVAILABLE);
-        if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, r.failCode);
+        if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, startWhy(r));
         l.message(Msg.STARTED);
         l.step(InstallStep.START, StepStatus.DONE);
         return true;
@@ -1697,6 +1700,16 @@ public final class Engine {
         if (!r.started || !r.failed) return new String[0];
         return new String[] { r.failCode + (r.failDetail.isEmpty() ? "" : " " + r.failDetail) };
     }
+
+    /** What START_FAILED says in its brackets: the word of the root script and, when the stock trial tool failed, the last thing it said, short: a
+     *  photo of the screen then names the reason. */
+    static String startWhy(Root.Result r) {
+        if (r.failCode.isEmpty()) return "timeout";
+        String d = r.failCode.startsWith("gsi") ? r.failDetail.replaceAll("[^ -~]", "").trim() : "";
+        return r.failCode + (d.isEmpty() ? "" : ": " + (d.length() > START_WHY ? d.substring(0, START_WHY).trim() + "..." : d));
+    }
+
+    static final int START_WHY = 120;
 
     public static long parseLongSafe(String s) { return parseLong(s); }
 

@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = "src/org/lumen/installer/core/"
-SH = "assets/lumen_installer.sh"
+SH, JM = "assets/lumen_installer.sh", "assets/lumen_jump.sh"
 SU, E, R = CORE + "StockUpdate.java", CORE + "Engine.java", CORE + "Release.java"
 G, TK = CORE + "ActionGate.java", CORE + "Task.java"
 MA, WS = "src/org/lumen/installer/MainActivity.java", "src/org/lumen/installer/WorkService.java"
@@ -420,7 +420,7 @@ MUTANTS = [
     ("keep_sh_tool_ignored", SH, '  gsi_keep || fail keep_tool "gsi_tool has no create-partition"\n', ""),
     ("keep_sh_userdata_made", SH, '  feed_gsi create-partition --partition-name system --size "$J_TOTAL"',
      '  feed_gsi install --gsi-size "$J_TOTAL" --userdata-size "$J_USERDATA" --no-reboot'),
-    ("keep_sh_half_trial_kept", SH, "    log_cmd gsi_tool wipe\n    fail gsi_replace", "    fail gsi_replace"),
+    ("keep_sh_half_trial_kept", SH, "gsi_fail gsi_replace", "fail gsi_replace"),
     ("keep_next_model_ignored", E, '|| !Arrays.asList(models.split(",")).contains(code)) return Next.OTHER_MODEL;', ") return Next.OTHER_MODEL;"),
     ("keep_next_model_prefix", E, '!Arrays.asList(models.split(",")).contains(code)', "!models.contains(code)"),
     ("keep_next_not_ours", E, '|| !code.equals(trialModel)) return Next.NOT_OURS;', ") return Next.NOT_OURS;"),
@@ -431,6 +431,36 @@ MUTANTS = [
     ("keep_sh_request_kept", SH, '  # one request, one answer: it goes whatever the app decides\n  rm -f "$f"\n', ""),
     ("keep_sh_screen_always", SH, '    */*) [ -n "$v" ] && am start -n "$J_SHOW"', '    */*) am start -n "$J_SHOW"'),
     ("keep_sh_remove_leaves_request", SH, '  rm -f "$METADATA/lumen_live_next"\n  log_cmd gsi_tool wipe', "  log_cmd gsi_tool wipe"),
+    # the room of a start by jump: a trial service for every call, what a failed install says and leaves (1.0.19):
+    # python3 test/mutate.py $(grep -o '"room_[a-z_]*"' test/mutate.py | tr -d '"')
+    ("room_call_not_fresh", JM, "    gsid_fresh </dev/null >/dev/null 2>&1 || {", "    : || {"),
+    ("room_service_not_waited_for", JM, "  done\n  exit 1\n)", "  done\n  exit 0\n)"),
+    ("room_service_any_thread", JM, "grep -q '^Binder:'", "grep -q ."),
+    ("room_service_name_still_there", JM, ' || service check gsiservice | grep -q \': found\'; do', "; do"),
+    ("room_service_asked", JM, "&& kill -0 $g; do\n", "&& kill -0 $g; do service check gsiservice\n"),
+    ("room_service_one_try", JM, "for try in 1 2 3; do", "for try in 1; do"),
+    ("room_service_left_running", JM, '= "$R" ] && kill "$p"; done', '= "$R" ] && :; done'),
+    ("room_service_outside_ended", JM, '[ "$(readlink "/proc/$p/root")" = "$R" ] && kill "$p"', 'kill "$p"'),
+    ("room_tool_always_there", JM, 'if [ -n "${LI_ROOM:-}" ] && have gsi_tool; then', 'if [ -n "${LI_ROOM:-}" ]; then'),
+    ("room_word_lost", SH, '[ "$RC" = "${NO_GSID:-}" ] && echo gsid_room || echo "$1"', 'echo "$1"'),
+    ("room_dump_asks_outside", SH, '      gsi_tool\\ *) bounded "$FN_S" "$D/$name.tmp" $cmd; rc=$? ;;', "      gsi_none) ;;"),
+    ("room_left_unseen", SH, '  trial_left && kv trial_left 1 || kv trial_left ""\n', ""),
+    ("room_left_first_unseen", SH, "    trial_left && kv trial_left 1\n", ""),
+    ("room_left_first_stays_said", SH, ' || kv trial_left ""\n', "\n"),
+    ("room_left_not_counted_free", E, "host.freeBytes(dir)) + left;", "host.freeBytes(dir));"),
+    ("room_left_size_unsaid", SH, "    trial_left && kv trial_left_kib", "    false && kv trial_left_kib"),
+    ("script_bar_is_reason", SH, '    l=${l##*"$CR"}; l=${l##*"$PLAIN"}\n', ""),
+    ("script_bar_end_stays", SH, '; l=${l##*"$PLAIN"}\n', "\n"),
+    ("script_bar_alone_is_reason", SH, '    [ -z "$l" ] || SAID=$l\n', "    SAID=$l\n"),
+    ("room_left_mark_counts", SH, " ! -name active", ""),
+    ("room_left_data_only", SH, 'find "$DATA/gsi/dsu" "$METADATA/gsi/dsu" -type f', 'find "$DATA/gsi/dsu" -type f'),
+    ("room_left_metadata_only", SH, 'find "$DATA/gsi/dsu" "$METADATA/gsi/dsu" -type f', 'find "$METADATA/gsi/dsu" -type f'),
+    ("room_left_not_cleared", SH, "  if trial_left; then\n    log_cmd gsi_tool wipe\n", "  if trial_left; then\n"),
+    ("room_left_unsaid", E, '"1".equals(r.kv("trial_left")) ? Msg.START_FAILED_LEFT : Msg.START_FAILED', "Msg.START_FAILED"),
+    ("room_why_of_the_wipe", SH, '  w=$(gsi_word "$1"); why=${2:-$(gsi_why)}\n  log_cmd gsi_tool wipe\n', '  log_cmd gsi_tool wipe\n  w=$(gsi_word "$1"); why=${2:-$(gsi_why)}\n'),
+    ("room_why_service_unasked", SH, "  if have logcat; then", "  if false; then"),
+    ("room_why_not_on_screen", E, 'r.failCode.startsWith("gsi") ? r.failDetail', 'false ? r.failDetail'),
+    ("room_why_not_short", E, "d.length() > START_WHY ?", "false ?"),
 ]
 
 

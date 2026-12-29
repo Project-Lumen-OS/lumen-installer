@@ -67,6 +67,12 @@ mkdir -p "$T/cls"
   echo "$APP/src/org/lumen/installer/NoContactTransport.java"
   find "$HERE" -maxdepth 1 -name '*.java'; } | sed 's/.*/"&"/' > "$T/srcs.txt"
 "$JH/bin/javac" -encoding UTF-8 -source 17 -target 17 -Xlint:-options -d "$T/cls" @"$T/srcs.txt" || { echo "javac failed"; exit 1; }
+# the same without the tests, against the classes of Java 8: a stock Android 10 to 12 has little of what came later, and one
+# missing method ends the app there (1.0.18 closed itself on a Play 6 instead of sending the system info)
+grep -v "^\"$HERE/" "$T/srcs.txt" >"$T/app.txt"
+mkdir -p "$T/cls8"
+"$JH/bin/javac" -encoding UTF-8 --release 8 -Xlint:-options -d "$T/cls8" @"$T/app.txt" \
+  || { echo "FAIL: the app calls what an older Android may not have"; RC=1; }
 
 echo "== tests"
 LI_TMP=$T LI_GH_ROOT=$T/gh LI_PORT=$(cat "$T/port") LI_SCRIPT=$APP/assets/lumen_installer.sh LI_APP=$APP \

@@ -13,7 +13,8 @@
 #
 # Jobs (job.conf: ACTION=, NONCE=, then the parameters the app computed; parsed, never sourced):
 #   probe    read only: what an app cannot see (root, gsi_tool, /metadata/gsi, a trial installed or running, a
-#            pending A/B update and what a finished one left, free space of /data in KiB, size of super in KiB).
+#            pending A/B update and what a finished one left, what a failed install left, free space of /data in KiB,
+#            size of super in KiB).
 #   install  `cat IMG TAIL | gsi_tool install --gsi-size TOTAL --userdata-size USERDATA --no-reboot`, then
 #            `gsi_tool enable --single-boot`; writes only the trial's own files (under /data/gsi and /metadata/gsi).
 #            Any failure: `gsi_tool wipe`, nothing stays armed. MODEL: the model code the app found in the signed
@@ -159,12 +160,55 @@ snap_devs() {
     case "${d##*/}" in *-base|*-src|*-cow-img|*-user-cow|*-user-cow-init) printf '%s,' "${d##*/}" ;; esac
   done
 }
-log_cmd() {  # run a command, every output line as LOG, keep its exit code in RC
-  t=$HERE/cmd.out
+now() { date '+%m-%d %H:%M:%S.000' 2>/dev/null; }   # as logcat -t takes it
+CR=$(printf '\r'); PLAIN=$(printf '\033[0m')
+# what a command left in $t: every line as LOG with its name $1, the last words in SAID. gsi_tool draws its bar again and
+# again in one line, each time behind a carriage return and with the end of its colours last; its error comes right behind it
+cmd_said() {
+  SAID=
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    say "$1: $l"
+    l=${l##*"$CR"}; l=${l##*"$PLAIN"}
+    [ -z "$l" ] || SAID=$l
+  done <"$t"
+  rm -f "$t"
+}
+log_cmd() {  # run a command, every output line as LOG, its exit code in RC, its last line in SAID, its start in SINCE
+  t=$HERE/cmd.out; SINCE=$(now)
   "$@" >"$t" 2>&1
   RC=$?
-  while IFS= read -r l; do [ -n "$l" ] && say "$1: $l"; done <"$t"
-  rm -f "$t"
+  cmd_said "$1"
+}
+# why the last gsi_tool failed, for the FAIL line: its code and its last line. The trial service itself says more, but only
+# in the log of the system: its last error since then, when there is one
+gsi_why() {
+  if have logcat; then
+    t=$HERE/cmd.out; tool=$SAID
+    $(have timeout && echo timeout 10) logcat -d -v raw -t "$SINCE" -s gsid:E 2>/dev/null | grep -v '^--------- ' | tail -n 20 >"$t"
+    cmd_said gsid
+    [ -n "$SAID" ] || SAID=$tool
+  fi
+  echo "rc $RC${SAID:+, $SAID}"
+}
+# the word for it: $1, or that the room has no trial service (lumen_jump.sh)
+gsi_word() { [ "$RC" = "${NO_GSID:-}" ] && echo gsid_room || echo "$1"; }
+# Files of a trial that is not installed. Only a room looks: a trial service outside of it says "successfully removed" too
+# and has seen nothing. The file "active" with the name of the last trial always stays, it is no trial
+trial_left() {
+  [ -n "${LI_ROOM:-}" ] || return 1
+  t=$HERE/cmd.out
+  find "$DATA/gsi/dsu" "$METADATA/gsi/dsu" -type f ! -name active >"$t" 2>/dev/null
+  cmd_said left
+  [ -n "$SAID" ]
+}
+# The end of a job that has begun to write a trial: word, detail (none given: what gsi_tool said, asked before the wipe has
+# its own code and words). KV trial_left 1: the wipe did not remove everything (empty: nothing seen, also after a 1 before)
+gsi_fail() {
+  w=$(gsi_word "$1"); why=${2:-$(gsi_why)}
+  log_cmd gsi_tool wipe
+  trial_left && kv trial_left 1 || kv trial_left ""
+  fail "$w" "$why"
 }
 # the user's picture settings for Lumen OS Live (lumen_carry.sh save): its lines as LOG, its word as KV carry; a
 # missing script or any refusal only means Lumen OS Live starts from the factory picture, as before
@@ -250,14 +294,8 @@ arm_once() {
 # the trial written: one boot armed (removed again when that fails), the picture settings for its first start
 arm_trial() {
   arm_once
-  if [ "$RC" != 0 ]; then
-    log_cmd gsi_tool wipe
-    fail gsi_enable "rc $RC"
-  fi
-  if [ ! -e "$METADATA/gsi/dsu/one_shot_boot" ]; then
-    log_cmd gsi_tool wipe
-    fail one_shot_missing "no $METADATA/gsi/dsu/one_shot_boot: not armed, removed"
-  fi
+  [ "$RC" = 0 ] || gsi_fail gsi_enable
+  [ -e "$METADATA/gsi/dsu/one_shot_boot" ] || gsi_fail one_shot_missing "no $METADATA/gsi/dsu/one_shot_boot: not armed, removed"
   log_cmd gsi_tool status
   kv armed 1
   carry_save
@@ -265,7 +303,7 @@ arm_trial() {
 }
 # a gsi_tool run fed with the image and its tail, every output line as LOG, its exit code in RC
 feed_gsi() {
-  t=$HERE/cmd.out
+  t=$HERE/cmd.out; SINCE=$(now)
   if [ -n "$J_JUMP_META" ]; then
     # the gsi_tool of Android 11 reads the image from its standard output, which adb makes one with the input
     cat "$J_IMG" "$J_TAIL" | gsi_tool "$@" 1<&0 2>"$t"
@@ -273,8 +311,7 @@ feed_gsi() {
     cat "$J_IMG" "$J_TAIL" | gsi_tool "$@" >"$t" 2>&1
   fi
   RC=$?
-  while IFS= read -r l; do [ -n "$l" ] && say "gsi_tool: $l"; done <"$t"
-  rm -f "$t"
+  cmd_said gsi_tool
 }
 
 case "$ACTION" in
@@ -301,7 +338,13 @@ probe)
   if have gsi_tool; then
     log_cmd gsi_tool status
   fi
-  gsi_installed && kv trial_installed 1 || kv trial_installed 0
+  if gsi_installed; then
+    kv trial_installed 1
+  else
+    kv trial_installed 0
+    # what a failed install has left: the next one removes it first, so the app counts it as free
+    trial_left && kv trial_left_kib "$(du -sk "$DATA/gsi/dsu" 2>/dev/null | awk '{print $1}')"
+  fi
   [ -e "$METADATA/gsi/dsu/one_shot_boot" ] && kv trial_one_shot 1 || kv trial_one_shot 0
   # what a replacement of the installed trial may keep (replace): its userdata's size and the tool's command
   kv trial_userdata "$(trial_userdata)"
@@ -319,13 +362,15 @@ probe)
 install)
   write_checks
   gsi_installed && fail trial_installed "remove the installed trial first"
+  # what a failed one has left takes the room that this one needs. What stays even so is said when this one fails too
+  if trial_left; then
+    log_cmd gsi_tool wipe
+    trial_left && kv trial_left 1
+  fi
   image_checks
   say "gsi_tool install --gsi-size $J_TOTAL --userdata-size $J_USERDATA --no-reboot"
   feed_gsi install --gsi-size "$J_TOTAL" --userdata-size "$J_USERDATA" --no-reboot
-  if [ "$RC" != 0 ]; then
-    log_cmd gsi_tool wipe
-    fail gsi_install "rc $RC"
-  fi
+  [ "$RC" = 0 ] || gsi_fail gsi_install
   arm_trial
   done_
   ;;
@@ -340,16 +385,10 @@ replace)
   image_checks
   say "gsi_tool create-partition --partition-name system --size $J_TOTAL (userdata kept)"
   feed_gsi create-partition --partition-name system --size "$J_TOTAL"
-  if [ "$RC" != 0 ]; then
-    # the old system went first: an unfinished trial never stays (it goes at its next start anyway)
-    log_cmd gsi_tool wipe
-    fail gsi_replace "rc $RC"
-  fi
+  # the old system went first: an unfinished trial never stays (it goes at its next start anyway)
+  [ "$RC" = 0 ] || gsi_fail gsi_replace
   u=$(trial_userdata)
-  if [ "$u" != "$J_USERDATA" ]; then
-    log_cmd gsi_tool wipe
-    fail keep_lost "trial userdata ${u:-none} B after the replace"
-  fi
+  [ "$u" = "$J_USERDATA" ] || gsi_fail keep_lost "trial userdata ${u:-none} B after the replace"
   kv kept 1
   arm_trial
   done_
@@ -377,7 +416,7 @@ enable)
   [ "$(prop ro.gsid.image_running)" = 1 ] && fail trial_running
   gsi_installed || fail not_installed
   arm_once
-  [ "$RC" = 0 ] || fail gsi_enable "rc $RC"
+  [ "$RC" = 0 ] || fail "$(gsi_word gsi_enable)" "$(gsi_why)"
   [ -e "$METADATA/gsi/dsu/one_shot_boot" ] || fail one_shot_missing
   kv armed 1
   carry_save
@@ -389,7 +428,7 @@ remove)
   [ "$(prop ro.gsid.image_running)" = 1 ] && fail trial_running "restart to the XGIMI system first"
   rm -f "$METADATA/lumen_live_next"
   log_cmd gsi_tool wipe
-  [ "$RC" = 0 ] || fail wipe "rc $RC"
+  [ "$RC" = 0 ] || fail "$(gsi_word wipe)" "$(gsi_why)"
   gsi_installed && fail wipe "still installed"
   done_
   ;;
@@ -759,6 +798,7 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
       @tvconfig) bounded "$FN_S" "$D/$name.tmp" dump_tvconfig; rc=$? ;;
       @xgimiconfig) bounded "$FN_S" "$D/$name.tmp" dump_xgimiconfig; rc=$? ;;
       @*) printf 'unknown table function\n' >"$D/$name.tmp"; rc=2 ;;
+      gsi_tool\ *) bounded "$FN_S" "$D/$name.tmp" $cmd; rc=$? ;;   # by this shell: in a room it is a function (lumen_jump.sh)
       *) $T sh -c "$cmd" >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
     esac
     tail -c "$(cap_of "$name")" "$D/$name.tmp" >"$D/$name.txt" 2>/dev/null
