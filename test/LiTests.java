@@ -1912,6 +1912,62 @@ public final class LiTests {
             j.params.remove("JUMP_META");
             check(script(fn, j).done && !new File(fn.root, "gsid.pids").exists() && !fn.calls().contains("setprop"), "without a room: " + fn.calls());
         });
+        test("room: a trial service that does not answer ends the job with a word of its own, in time and before the tool is called", () -> {
+            for (String sh : shells()) {
+                FakeProjector fp = projector("room_dumb_" + new File(sh).getName(), "G0130");
+                fp.shell = sh;
+                fp.flag("gsid_dumb", true);
+                Root.Result r = script(fp, roomJob(fp, "install"));
+                check(r.failed && "gsid_room".equals(r.failCode) && r.failDetail.contains("does not answer") && !fp.calls().contains("gsi_tool install"),
+                        sh + ": " + r.failCode + " " + r.failDetail + " " + fp.calls());
+                check(gsids(fp).isEmpty(), sh + " left running: " + gsids(fp));
+            }
+        });
+        test("script: a failed install names the code and the last words of the trial tool, not those of the wipe after it; the trial service's own error comes first", () -> {
+            for (String sh : shells()) for (boolean room : new boolean[] { false, true }) {
+                String tag = new File(sh).getName() + (room ? " in a room: " : ": ");
+                FakeProjector fp = projector("why_" + new File(sh).getName() + room, "G0130");
+                fp.shell = sh;
+                fp.flag("fail_half", true);
+                Root.Job j = roomJob(fp, "install");
+                if (!room) j.params.remove("JUMP_META");
+                Root.Result r = script(fp, j);
+                check(r.failed && "gsi_install".equals(r.failCode) && "rc 74, half an install".equals(r.failDetail) && fp.calls().contains("gsi_tool wipe")
+                        && r.kv("trial_left").isEmpty(), tag + r.failCode + " " + r.failDetail + " " + r.kv);
+                // the log of the system: only since the call, only errors of gsid
+                FakeProjector.exe(new File(fp.bin, "logcat"), "#!/bin/sh\ncase \"$*\" in '-d -v raw -t '[01][0-9]-[0-3][0-9]' '*':'*':'*.000' -s gsid:E') ;; *) echo \"asked $*\"; exit 0 ;; esac\n"
+                        + "echo '--------- beginning of system'\necho 'first error'\necho 'Failed to mkdir /metadata/gsi/dsu/dsu: No such file or directory'\n");
+                Root.Job k = roomJob(fp, "install");
+                if (!room) k.params.remove("JUMP_META");
+                r = script(fp, k);
+                check("rc 74, Failed to mkdir /metadata/gsi/dsu/dsu: No such file or directory".equals(r.failDetail) && r.log.contains("gsid: first error")
+                        && r.log.contains("gsi_tool: half an install"), tag + r.failDetail + " " + r.log);
+            }
+        });
+        test("room: files that the wipe after a failed install has left are seen and named, in the data and in the metadata; the next install clears them first", () -> {
+            for (String sh : shells()) {
+                FakeProjector fp = projector("room_left_" + new File(sh).getName(), "G0130");
+                fp.shell = sh;
+                fp.flag("fail_half", true);
+                File half = new File(fp.root, "data/gsi/dsu/userdata_gsi.img.0000"), mark = new File(fp.root, "metadata/gsi/dsu/install_dir"), last = new File(fp.root, "metadata/gsi/dsu/active");
+                check(last.createNewFile(), "the name of the last trial stays after every wipe and is none");
+                Root.Result r = script(fp, roomJob(fp, "install"));
+                check("gsi_install".equals(r.failCode) && r.kv("trial_left").isEmpty() && !half.exists() && last.exists() && count(fp.calls(), "gsi_tool wipe") == 1, sh + " clean: " + r.kv + " " + r.log);
+                fp.flag("wipe_nothing", true);
+                r = script(fp, roomJob(fp, "install"));
+                check("gsi_install".equals(r.failCode) && "1".equals(r.kv("trial_left")) && half.exists() && r.log.contains("left: " + half.getPath()), sh + " data: " + r.kv + " " + r.log);
+                check(half.delete() && mark.createNewFile(), "one file in the metadata alone");
+                fp.flag("fail_half", false);
+                fp.flag("fail_install", true);
+                r = script(fp, roomJob(fp, "install"));
+                check("1".equals(r.kv("trial_left")) && r.log.contains("left: " + mark.getPath()), sh + " metadata: " + r.kv + " " + r.log);
+                fp.flag("wipe_nothing", false);
+                fp.flag("fail_install", false);
+                int wipes = count(fp.calls(), "gsi_tool wipe");
+                r = script(fp, roomJob(fp, "install"));
+                check(r.done && count(fp.calls(), "gsi_tool wipe") == wipes + 1 && fp.calls().lastIndexOf("gsi_tool wipe") < fp.calls().lastIndexOf("gsi_tool install"), sh + " again: " + r.failCode + " " + r.log);
+            }
+        });
         test("script: probe reports root, gsi_tool, free KiB, super KiB; read only", () -> {
             FakeProjector fp = projector("sprobe", "G0130");
             Root.Result r = script(fp, new Root.Job("probe", Root.newNonce()));
@@ -3361,6 +3417,23 @@ public final class LiTests {
             check(e.check() && e.prepareAll() && e.start(), "the trial is written: " + r);
             String calls = Bytes.utf8(Files.readAllBytes(fp.calls.toPath()));
             check(calls.contains("room /mnt/lumen_room ") && calls.contains("/cache") && calls.contains("gsi_tool install"), "in the room: " + calls);
+            // an install that fails: the screen says what the tool said, and that nothing is left only when the room has seen that
+            for (boolean left : new boolean[] { false, true }) {
+                FakeProjector ff = projector("jump_fail_" + left, "G0130");
+                ff.flag("fail_half", true);
+                if (left) Bytes.writeFile(new File(ff.root, "fail_half"), Bytes.utf8("half an install" + " and more".repeat(40) + "\n"));
+                ff.flag("wipe_nothing", left);
+                Rec rf = new Rec();
+                Engine ef = engine(ff, rf);
+                check(ef.check() && ef.prepareAll() && !ef.start(), "failed: " + rf);
+                String said = rf.argsOf(left ? Msg.START_FAILED_LEFT : Msg.START_FAILED);
+                check((left ? said.startsWith("gsi_install: rc 74, half an install and more") && said.endsWith("...") && said.length() < 140 : said.equals("gsi_install: rc 74, half an install"))
+                                && !rf.has(left ? Msg.START_FAILED : Msg.START_FAILED_LEFT),
+                        "left " + left + ": " + rf.msgs);
+                ff.flag("fail_half", false);
+                ff.flag("wipe_nothing", false);
+                check(ef.start(), "the next try: " + rf.msgs);
+            }
             check(fp.lastConf.contains("JUMP_SHA=" + Bytes.sha256Hex(module) + "\n") && fp.lastConf.contains("JUMP_ARGS=wdt=60,dtb_at=0x23000000\n")
                     && fp.lastConf.contains("JUMP_META=cache\n") && fp.lastConf.contains("JUMP_KEEP=debugserver,feeder\n") && fp.lastConf.contains("JUMP_KERNELS=" + "a".repeat(64) + "," + "b".repeat(64) + "\n"), "job: " + fp.lastConf);
             // a module with another sum: no root job at all
@@ -3898,7 +3971,7 @@ public final class LiTests {
             Engine e = engine(fp, r);
             check(e.prepareAll(), "prepareAll: " + r);
             fp.flag("fail_install", true);
-            check(!e.start() && "gsi_install".equals(r.argsOf(Msg.START_FAILED)), "start: " + r.msgs);
+            check(!e.start() && "gsi_install: rc 1, injected install failure".equals(r.argsOf(Msg.START_FAILED)), "start: " + r.msgs);
             check(fp.calls().contains("gsi_tool wipe") && !new File(fp.root, "metadata/gsi/dsu/one_shot_boot").exists(), "not wiped: " + fp.calls());
             check(e.imageFile().exists() && e.tailFile().exists(), "download lost");
             fp.flag("fail_install", false);

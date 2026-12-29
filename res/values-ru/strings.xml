@@ -93,6 +93,7 @@
     <string name="msg_next_asked">Lumen OS Live попросила Lumen OS %1$s. Она сейчас подготовится.</string>
     <string name="msg_not_ready">Сначала выполните предыдущие шаги.</string>
     <string name="msg_start_failed">Lumen OS Live не настроена (%1$s). Ничего не осталось. Следующий перезапуск вернёт систему {maker}.</string>
+    <string name="msg_start_failed_left">Lumen OS Live не настроена (%1$s). Часть её файлов осталась в памяти проектора. Попробуйте снова. Следующий перезапуск вернёт систему {maker}.</string>
     <string name="msg_started">Lumen OS Live готова. Перезапустите проектор, и Lumen OS запустится один раз.</string>
     <string name="msg_removed">Lumen OS Live удалена.</string>
     <string name="msg_remove_failed">Lumen OS Live не удалена (%1$s).</string>

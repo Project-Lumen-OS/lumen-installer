@@ -420,7 +420,7 @@ MUTANTS = [
     ("keep_sh_tool_ignored", SH, '  gsi_keep || fail keep_tool "gsi_tool has no create-partition"\n', ""),
     ("keep_sh_userdata_made", SH, '  feed_gsi create-partition --partition-name system --size "$J_TOTAL"',
      '  feed_gsi install --gsi-size "$J_TOTAL" --userdata-size "$J_USERDATA" --no-reboot'),
-    ("keep_sh_half_trial_kept", SH, "    log_cmd gsi_tool wipe\n    fail gsi_replace", "    fail gsi_replace"),
+    ("keep_sh_half_trial_kept", SH, "gsi_fail gsi_replace", "fail gsi_replace"),
     ("keep_next_model_ignored", E, '|| !Arrays.asList(models.split(",")).contains(code)) return Next.OTHER_MODEL;', ") return Next.OTHER_MODEL;"),
     ("keep_next_model_prefix", E, '!Arrays.asList(models.split(",")).contains(code)', "!models.contains(code)"),
     ("keep_next_not_ours", E, '|| !code.equals(trialModel)) return Next.NOT_OURS;', ") return Next.NOT_OURS;"),
@@ -442,7 +442,18 @@ MUTANTS = [
     ("room_service_left_running", JM, '= "$R" ] && kill "$p"; done', '= "$R" ] && :; done'),
     ("room_service_outside_ended", JM, '[ "$(readlink "/proc/$p/root")" = "$R" ] && kill "$p"', 'kill "$p"'),
     ("room_tool_always_there", JM, 'if [ -n "${LI_ROOM:-}" ] && have gsi_tool; then', 'if [ -n "${LI_ROOM:-}" ]; then'),
+    ("room_word_lost", SH, '[ "$RC" = "${NO_GSID:-}" ] && echo gsid_room || echo "$1"', 'echo "$1"'),
     ("room_dump_asks_outside", SH, '      gsi_tool\\ *) bounded "$FN_S" "$D/$name.tmp" $cmd; rc=$? ;;', "      gsi_none) ;;"),
+    ("room_left_unseen", SH, "  trial_left && kv trial_left 1\n", ""),
+    ("room_left_mark_counts", SH, " ! -name active", ""),
+    ("room_left_data_only", SH, 'find "$DATA/gsi/dsu" "$METADATA/gsi/dsu" -type f', 'find "$DATA/gsi/dsu" -type f'),
+    ("room_left_metadata_only", SH, 'find "$DATA/gsi/dsu" "$METADATA/gsi/dsu" -type f', 'find "$METADATA/gsi/dsu" -type f'),
+    ("room_left_not_cleared", SH, "  trial_left && log_cmd gsi_tool wipe\n", ""),
+    ("room_left_unsaid", E, '"1".equals(r.kv("trial_left")) ? Msg.START_FAILED_LEFT : Msg.START_FAILED', "Msg.START_FAILED"),
+    ("room_why_of_the_wipe", SH, '  w=$(gsi_word "$1"); why=${2:-$(gsi_why)}\n  log_cmd gsi_tool wipe\n', '  log_cmd gsi_tool wipe\n  w=$(gsi_word "$1"); why=${2:-$(gsi_why)}\n'),
+    ("room_why_service_unasked", SH, "  if have logcat; then", "  if false; then"),
+    ("room_why_not_on_screen", E, 'r.failCode.startsWith("gsi") ? r.failDetail', 'false ? r.failDetail'),
+    ("room_why_not_short", E, "d.length() > START_WHY ?", "false ?"),
 ]
 
 

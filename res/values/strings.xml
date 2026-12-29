@@ -99,6 +99,7 @@
     <string name="msg_next_asked">Lumen OS Live asked for Lumen OS %1$s. It is prepared now.</string>
     <string name="msg_not_ready">Please do the steps before this one first.</string>
     <string name="msg_start_failed">Lumen OS Live was not set up (%1$s). Nothing is left behind. The next restart is the {maker} system.</string>
+    <string name="msg_start_failed_left">Lumen OS Live was not set up (%1$s). Some of its files are still in the memory of the projector. Try again. The next restart is the {maker} system.</string>
     <string name="msg_started">Lumen OS Live is ready. Restart the projector and Lumen OS starts once.</string>
     <string name="msg_removed">Lumen OS Live is removed.</string>
     <string name="msg_remove_failed">Lumen OS Live was not removed (%1$s).</string>

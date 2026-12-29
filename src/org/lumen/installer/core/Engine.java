@@ -1386,7 +1386,7 @@ public final class Engine {
                 .put("MODEL", det.model.code);
         Root.Result r = runRoot(j, cfg.rootTimeoutMs);
         if (r == null) return fail(InstallStep.START, Msg.ROOT_UNAVAILABLE);
-        if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, r.failCode.isEmpty() ? "timeout" : r.failCode);
+        if (!r.done) return fail(InstallStep.START, "1".equals(r.kv("trial_left")) ? Msg.START_FAILED_LEFT : Msg.START_FAILED, startWhy(r));
         keeping = false;
         set("trial.version", version);
         set("trial.model", det.model.code);
@@ -1416,7 +1416,7 @@ public final class Engine {
         if (state("trial.version").isEmpty() || !det.model.code.equals(state("trial.model"))) return fail(InstallStep.START, Msg.NOT_READY);
         Root.Result r = runRoot(withChoice(new Root.Job("enable", Root.newNonce())).put("MODEL", det.model.code), cfg.probeTimeoutMs);
         if (r == null) return fail(InstallStep.START, Msg.ROOT_UNAVAILABLE);
-        if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, r.failCode);
+        if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, startWhy(r));
         l.message(Msg.STARTED);
         l.step(InstallStep.START, StepStatus.DONE);
         return true;
@@ -1697,6 +1697,16 @@ public final class Engine {
         if (!r.started || !r.failed) return new String[0];
         return new String[] { r.failCode + (r.failDetail.isEmpty() ? "" : " " + r.failDetail) };
     }
+
+    /** What START_FAILED says in its brackets: the word of the root script and, when the stock trial tool failed, the last thing it said, short: a
+     *  photo of the screen then names the reason. */
+    static String startWhy(Root.Result r) {
+        if (r.failCode.isEmpty()) return "timeout";
+        String d = r.failCode.startsWith("gsi") ? r.failDetail.replaceAll("[^ -~]", "").trim() : "";
+        return r.failCode + (d.isEmpty() ? "" : ": " + (d.length() > START_WHY ? d.substring(0, START_WHY).trim() + "..." : d));
+    }
+
+    static final int START_WHY = 120;
 
     public static long parseLongSafe(String s) { return parseLong(s); }
 
