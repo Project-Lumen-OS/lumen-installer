@@ -45,6 +45,10 @@ import java.util.regex.Pattern;
  *          "trigger_prop": P}: a stock init service that runs the command in cmd_prop as root (started with ctl.start,
  *          else trigger_prop=1); {"route": "adb"}: the stock system's own debugging over the network, where it needs
  *          no key and may run as root (AdbShell). Absent: no root route, nothing is written.
+ *   "start": {"route": "jump", "module": URL, "size": N, "sha256": HEX, "args": [WORD...], "kernels": [HEX...],
+ *          "keep": [SERVICE...], "metadata": PARTITION}: the stock system cannot start a trial itself, so its kernel is started once more with
+ *          a ramdisk that can (assets/lumen_jump.sh). Absent: the usual restart. An app that does not know the key finds
+ *          no place for a trial on such a projector and writes nothing
  *   "product_prop": P      the property the row's "product" is checked against; "config_file": PATH the file a
  *          row with config_check must find (absent: neither check)
  *   "note": TEXT           shown with the model on the main screen (a first test build: what it cannot do yet)
@@ -125,6 +129,8 @@ public final class Catalog {
         public final String maker, stockProp, productProp, configFile;
         public final Route root;
         public final Map<String, String> note;
+        /** null: a restart starts the trial */
+        public final Start start;
 
         /** the rule set that holds on these properties, null: this model is not the projector */
         public RuleSet matching(Map<String, String> props) {
@@ -141,17 +147,17 @@ public final class Catalog {
               Map<String, Map<String, String>> refused, List<X509Certificate> certs, List<Build> builds, List<AppUpdate> apps,
               String dlpController) {
             this(code, name, board, product, configCheck, stock, refused, certs, builds, apps, dlpController, Collections.emptyList(),
-                    "", STOCK_PROP, null, null, null, Collections.emptyMap());
+                    "", STOCK_PROP, null, null, null, Collections.emptyMap(), null);
         }
 
         Entry(String code, String name, String board, String product, boolean configCheck, List<Stock> stock,
               Map<String, Map<String, String>> refused, List<X509Certificate> certs, List<Build> builds, List<AppUpdate> apps,
               String dlpController, List<RuleSet> match, String maker, String stockProp, Route root, String productProp,
-              String configFile, Map<String, String> note) {
+              String configFile, Map<String, String> note, Start start) {
             this.code = code; this.name = name; this.board = board; this.product = product; this.configCheck = configCheck;
             this.stock = stock; this.refused = refused; this.certs = certs; this.builds = builds; this.apps = apps;
             this.dlpController = dlpController; this.match = match; this.maker = maker; this.stockProp = stockProp;
-            this.root = root; this.productProp = productProp; this.configFile = configFile; this.note = note;
+            this.root = root; this.productProp = productProp; this.configFile = configFile; this.note = note; this.start = start;
         }
 
         /** the app update for this running Lumen OS version, null = none */
@@ -246,6 +252,15 @@ public final class Catalog {
         }
     }
 
+    /** How a trial starts on a stock system that cannot start one by a restart (see the class comment). */
+    public static final class Start {
+        public final String module, sha256, args, kernels, keep, metadata;
+        public final long size;
+        Start(String module, long size, String sha256, String args, String kernels, String keep, String metadata) {
+            this.module = module; this.size = size; this.sha256 = sha256; this.args = args; this.kernels = kernels; this.keep = keep; this.metadata = metadata;
+        }
+    }
+
     /** A maker of the "makers" list: its model properties, stock version property and root route. */
     public static final class Maker {
         public final String maker, stockProp;
@@ -280,10 +295,12 @@ public final class Catalog {
     private static final Pattern FILE = Pattern.compile("/[A-Za-z0-9._/-]{1,200}");
     private static final Pattern NAME = Pattern.compile("[^\\p{Cntrl}<>]{1,80}");
     private static final Pattern WORD = Pattern.compile("[A-Za-z0-9._-]{1,64}");
+    /** a parameter of the kernel module and a name in by-name */
+    private static final Pattern ARG = Pattern.compile("[a-z][a-z0-9_]{0,23}=[A-Za-z0-9]{1,24}"), PARTITION = Pattern.compile("[a-z][a-z0-9_]{1,31}");
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern LANG = Pattern.compile("[a-z]{2}(-r[A-Z]{2})?");
     private static final Pattern PKG = Pattern.compile("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){1,7}");
-    static final long MAX_IMAGE = 4L << 30, MAX_APK = 64L << 20;
+    static final long MAX_IMAGE = 4L << 30, MAX_APK = 64L << 20, MAX_MODULE = 4L << 20;
 
     /** Verify the signature with the app's list certificates, then read the catalog strictly. */
     public static Catalog parse(byte[] json, byte[] sig, List<X509Certificate> listCerts) throws Bad {
@@ -484,7 +501,8 @@ public final class Catalog {
         Map<String, String> note = m.get("note") == null ? Collections.emptyMap() : text(m.get("note"), code + " note");
         return new Entry(code, name, board, product, configCheck, Collections.unmodifiableList(stock),
                 Collections.unmodifiableMap(refused), certs, Collections.unmodifiableList(builds), Collections.unmodifiableList(apps), dlp,
-                Collections.unmodifiableList(sets), maker, stockProp, route(m.get("root"), code), productProp, configFile, note);
+                Collections.unmodifiableList(sets), maker, stockProp, route(m.get("root"), code), productProp, configFile, note,
+                start(m.get("start"), code, local));
     }
 
     /** a root route (null when absent); a route this app does not know refuses the catalog */
@@ -496,6 +514,29 @@ public final class Catalog {
         if (!ROUTE_SERVICE.equals(kind)) throw new IllegalArgumentException(what + " root " + kind);
         String trig = r.get("trigger_prop") == null ? null : match(r, "trigger_prop", PROP);
         return new Route(kind, match(r, "cmd_prop", PROP), match(r, "service", SERVICE), trig);
+    }
+
+    /** the start of a trial (null when absent); a kind this app does not know refuses the catalog */
+    private static Start start(Object o, String what, boolean local) {
+        if (o == null) return null;
+        Map<String, Object> r = Json.obj(o, what + " start");
+        if (!"jump".equals(Json.str(r, "route"))) throw new IllegalArgumentException(what + " start " + Json.str(r, "route"));
+        long size = Long.parseLong(Json.num(r, "size"));
+        if (size <= 0 || size > MAX_MODULE) throw new IllegalArgumentException(what + " start size " + size);
+        return new Start(https(r, "module", local), size, match(r, "sha256", SHA), words(r, "args", ARG, what), words(r, "kernels", SHA, what),
+                words(r, "keep", SERVICE, what), match(r, "metadata", PARTITION));
+    }
+
+    /** a list of words of one kind, joined by commas as the root script reads them */
+    private static String words(Map<String, Object> r, String key, Pattern kind, String what) {
+        List<Object> all = Json.arr(r.get(key), what + " start " + key);
+        if (all.isEmpty() || all.size() > 16) throw new IllegalArgumentException(what + " start " + key);
+        StringBuilder b = new StringBuilder();
+        for (Object v : all) {
+            if (!(v instanceof String) || !kind.matcher((String) v).matches()) throw new IllegalArgumentException(what + " start " + key + " " + v);
+            b.append(b.length() == 0 ? "" : ",").append(v);
+        }
+        return b.toString();
     }
 
     private static AppUpdate app(Map<String, Object> m, String code, boolean local) {

@@ -198,8 +198,7 @@ public final class Engine {
      * to is Lumen's (the catalog, images and app updates on GitHub, the statistics and report server, the Sparks board).
      * The catalog is not asked (refreshCatalog), nothing is downloaded (Http), no statistics ping (livePing), no stock
      * system info (dump), no Sparks card (ContribCard), and the screen says why (Msg.NO_CONTACT). A host that fails to
-     * answer counts as on (fail closed). The statistics switch of this app (statsOn) is a second, separate switch: off,
-     * it stops the one ping alone.
+     * answer counts as on (fail closed).
      */
     public boolean noContact() {
         try {
@@ -268,24 +267,14 @@ public final class Engine {
     public String state(String k) { return st.getProperty(k, ""); }
 
     /**
-     * The statistics switch of this app : on unless the user turned it off. It
-     * decides the one ping of this app (LivePing, when Lumen OS Live starts) and goes with the job to Lumen OS Live's
-     * first start (job key STATS, /metadata/lumen_choice: lumen-privacy Choice), so a projector whose user said no
-     * sends nothing from its first boot on. It is a switch of its own, next to "No contact with Lumen servers"
-     * (noContact): either one stops the ping; off here stops nothing else (the catalog, the images, the stock system
-     * info and the Sparks card follow noContact alone).
+     * What the job tells the first start of Lumen OS Live about statistics (job key STATS, /metadata/lumen_choice: lumen-privacy Choice): "0" for a
+     * user who has refused them, with "No contact with Lumen servers" or with the switch that this app had up to 1.0.17, "" for everybody else. Then
+     * the installed system asks in its own setup. The one message of this app ({@link #livePing}) is no part of that.
      */
-    public boolean statsOn() { return !"0".equals(state("stats")); }
+    public String statsJob() { return noContact() || "0".equals(state("stats")) ? "0" : ""; }
 
-    public void setStatsOn(boolean on) {
-        set("stats", on ? "1" : "0");
-        saveState();
-    }
-
-    /** the statistics choice the root job carries into Lumen OS Live (job key STATS): off when the user turned the
-     *  statistics off, and off while "No contact with Lumen servers" is on here (an explicit no-contact never turns
-     *  into a ping from the next system) */
-    public String statsJob() { return statsOn() && !noContact() ? "1" : "0"; }
+    /** a job has no key without a value */
+    private Root.Job withChoice(Root.Job j) { return statsJob().isEmpty() ? j : j.put("STATS", statsJob()); }
 
     private void set(String k, String v) { st.setProperty(k, v == null ? "" : v); }
 
@@ -1384,8 +1373,7 @@ public final class Engine {
         long total = imageSize + Long.parseLong(state("tail.size"));
         long superB = parseLong(state("super.kib")) * 1024;
         long need = total + (inPlace ? 0 : cfg.userdataBytes) + ("1".equals(state("virtual_ab")) ? superB : 0) + cfg.marginBytes;
-        Root.Job j = new Root.Job(inPlace ? "replace" : "install", Root.newNonce())
-                .put("STATS", statsJob())
+        Root.Job j = withChoice(new Root.Job(inPlace ? "replace" : "install", Root.newNonce()))
                 .put("IMG", imageFile().getAbsolutePath())
                 .put("TAIL", tailFile().getAbsolutePath())
                 .put("IMG_SIZE", String.valueOf(imageSize))
@@ -1426,8 +1414,7 @@ public final class Engine {
         if (det == null || det.model == null || !canStart()) return fail(InstallStep.START, Msg.NOT_READY);
         // only a trial this app installed for this model (never another one)
         if (state("trial.version").isEmpty() || !det.model.code.equals(state("trial.model"))) return fail(InstallStep.START, Msg.NOT_READY);
-        Root.Result r = runRoot(new Root.Job("enable", Root.newNonce()).put("MODEL", det.model.code)
-                .put("STATS", statsJob()), cfg.probeTimeoutMs);
+        Root.Result r = runRoot(withChoice(new Root.Job("enable", Root.newNonce())).put("MODEL", det.model.code), cfg.probeTimeoutMs);
         if (r == null) return fail(InstallStep.START, Msg.ROOT_UNAVAILABLE);
         if (!r.done) return fail(InstallStep.START, Msg.START_FAILED, r.failCode);
         l.message(Msg.STARTED);
@@ -1546,12 +1533,12 @@ public final class Engine {
 
     /**
      * The one statistics ping of this app (lumen-stats Ping.EVENT_LIVE_PREPARE): right before the restart into Lumen
-     * OS Live that the user asked for, only with the switch on and a trial of ours armed. The body carries the unit
+     * OS Live that the user asked for, with a trial of ours armed. The screen says that it is sent. The body carries the unit
      * (lumen-privacy UnitId of the serial the root check read), never the serial; a failure never stops the restart.
      */
     void livePing() {
         String version = state("trial.version"), model = state("trial.model");
-        if (!statsOn() || version.isEmpty() || model.isEmpty()) return;
+        if (version.isEmpty() || model.isEmpty()) return;
         // "No contact with Lumen servers": LivePing asks the switch before each address, nothing goes while it is on
         boolean sent = LivePing.send(cfg.statsUrls, org.lumen.stats.Ping.EVENT_LIVE_PREPARE, org.lumen.privacy.UnitId.of(unitSerial),
                 model, version, cfg.allowLocalHttp, this::noContact);
@@ -1671,6 +1658,7 @@ public final class Engine {
             Catalog.Entry m = d.model;
             if (m != null && m.productProp != null) j.put("PRODUCT_PROP", m.productProp);
             if (m != null && m.configCheck && m.configFile != null) j.put("CONFIG_FILE", m.configFile);
+            if (m != null && m.start != null && !jump(j, m.start)) return null;
         }
         try {
             return host.root(j, sink, timeout);
@@ -1678,6 +1666,23 @@ public final class Engine {
             l.log("root: " + e.getMessage());
             return null;
         }
+    }
+
+    /** What the root script needs to start a trial here ({@link Catalog.Start}); its module comes with the first job. False: it could not be had. */
+    private boolean jump(Root.Job j, Catalog.Start s) {
+        File f = new File(dir, "jump.ko");
+        try {
+            if (f.length() != s.size || !s.sha256.equals(Bytes.sha256Hex(Bytes.readFile(f, (int) s.size)))) {
+                byte[] b = http.fetch(s.module, (int) s.size);
+                if (b.length != s.size || !s.sha256.equals(Bytes.sha256Hex(b))) throw new IOException("another file at " + s.module);
+                Bytes.writeFile(f, b);
+            }
+        } catch (IOException e) {
+            l.log("the start module: " + e.getMessage());
+            return false;
+        }
+        j.put("JUMP_MODULE", f.getPath()).put("JUMP_SHA", s.sha256).put("JUMP_ARGS", s.args).put("JUMP_KERNELS", s.kernels).put("JUMP_KEEP", s.keep).put("JUMP_META", s.metadata);
+        return true;
     }
 
     /** route: the job's root route; the stock debugging over the network that did not answer has its own text (what to

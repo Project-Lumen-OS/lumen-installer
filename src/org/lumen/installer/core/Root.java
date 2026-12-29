@@ -24,7 +24,8 @@ public final class Root {
     public static final String[] ACTIONS = { "probe", "install", "replace", "next", "enable", "remove", "reboot", "dump" };
     public static final String[] KEYS = { "IMG", "TAIL", "IMG_SIZE", "TAIL_SIZE", "TOTAL", "USERDATA", "IMG_SHA",
                                           "TAIL_SHA", "NEED_KIB", "MODEL", "MODEL_PROP", "PRODUCT_PROP", "CONFIG_FILE",
-                                          "SETTINGS_PKG", "SHOW", "STATS" };
+                                          "SETTINGS_PKG", "SHOW", "STATS", "JUMP_MODULE", "JUMP_SHA", "JUMP_ARGS", "JUMP_KERNELS", "JUMP_KEEP",
+                                          "JUMP_META" };
 
     public static final class Job {
         public final String action, nonce;
@@ -46,7 +47,7 @@ public final class Root {
             boolean ok = false;
             for (String a : KEYS) ok |= a.equals(k);
             if (!ok) throw new IllegalArgumentException("key not allowed: " + k);
-            if (v == null || !v.matches("[A-Za-z0-9._/-]{1,240}")) throw new IllegalArgumentException("bad value for " + k);
+            if (v == null || !v.matches("[A-Za-z0-9._/,=-]{1,1200}")) throw new IllegalArgumentException("bad value for " + k);
             params.put(k, v);
             return this;
         }

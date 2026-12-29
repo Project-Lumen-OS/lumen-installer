@@ -6,8 +6,7 @@ for that model is published, the app offers it: the stable version, or the newes
 projector before it is used. You can try Lumen OS first in Lumen OS Live: the XGIMI system and your files stay as they are.
 
 Lumen OS always downloads over the projector's own internet connection, Wi-Fi or Ethernet. This app is the only
-way to install it. The XGIMI Play 6 is the one exception: it still installs with a computer, see its
-[guide](https://github.com/Project-Lumen-OS/lumen-os/blob/main/docs/install/computer-install/en.md).
+way to install it.
 
 [Русская версия](README.ru.md)
 

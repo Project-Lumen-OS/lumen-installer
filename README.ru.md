@@ -6,8 +6,7 @@
 проекторе. Сначала Lumen OS можно попробовать в Lumen OS Live: система XGIMI и ваши файлы остаются как есть.
 
 Lumen OS всегда скачивается через интернет самого проектора, по Wi-Fi или Ethernet. Это приложение и есть единственный
-способ её поставить. Исключение одно, XGIMI Play 6: он пока ставится с компьютера, см. его
-[инструкцию](https://github.com/Project-Lumen-OS/lumen-os/blob/main/docs/install/computer-install/ru.md).
+способ её поставить.
 
 [English version](README.md)
 

@@ -1070,7 +1070,7 @@ public final class LiTests {
             check(eb.noContact() && !eb.refreshCatalog() && !eb.check() && requests().isEmpty() && rb.has(Msg.NO_CONTACT),
                     "unreadable: " + rb + " " + requests());
             // the job carries no statistics into Lumen OS Live while the switch is on
-            check("0".equals(eb.statsJob()) && eb.statsOn(), "the statistics of the next system");
+            check("0".equals(eb.statsJob()), "the statistics of the next system");
         });
         test("no contact: a redirect is a request of its own: the switch on before it, the second server gets nothing; another host or scheme is refused; five hops at most; with the switch off the redirect is followed", () -> {
             Hop a = new Hop(), b = new Hop();
@@ -2000,9 +2000,8 @@ public final class LiTests {
             avbVerify(g);
             check(!e.imageFile().exists() && !e.tailFile().exists(), "download not freed after the install");
             check("1.0.9".equals(e.state("trial.version")), "trial not recorded");
-            // the statistics choice of the screen went with the job to Lumen OS Live's first start (lumen-privacy Choice)
-            check("LUMEN-CHOICE-V1\nstats=1\n".equals(Bytes.utf8(Files.readAllBytes(new File(fp.root, "metadata/lumen_choice").toPath()))),
-                    "the choice for Lumen OS Live");
+            // nobody has refused statistics, so Lumen OS Live gets no choice, and the installed system asks in its own setup
+            check(!new File(fp.root, "metadata/lumen_choice").exists(), "a choice that nobody made");
             PingSink.take();
             e.reboot();   // the fake projector never goes down
             check(matches(fp.calls(), "(?m)^reboot") == 1 && r.last() == Msg.REBOOT_FAILED, "reboot: " + r);
@@ -2012,16 +2011,18 @@ public final class LiTests {
             check(pings.size() == 1 && pings.get(0).contains(",\"event\":\"live_prepare\"}") && pings.get(0).contains("\"unit\":\"" + unit + "\"")
                     && pings.get(0).contains("\"version\":\"1.0.9\"") && pings.get(0).contains("\"trial\":true")
                     && !pings.get(0).contains("serial") && (e.unitSerial.isEmpty() || !pings.get(0).contains(e.unitSerial)), "the Live ping: " + pings);
-            e.setStatsOn(false);
-            e.reboot();
-            check(PingSink.take().isEmpty() && !e.statsOn(), "statistics off: no ping before the restart");
-            e.setStatsOn(true);
             Rec r2 = new Rec();
+            // up to 1.0.17 the app had a switch: who had turned it off there has refused, and the next system hears that
+            java.util.Properties kept = new java.util.Properties();
+            try (java.io.InputStream in = new java.io.FileInputStream(new File(e.imageFile().getParentFile(), "state.properties"))) { kept.load(in); }
+            kept.setProperty("stats", "0");
+            try (java.io.OutputStream out = new java.io.FileOutputStream(new File(e.imageFile().getParentFile(), "state.properties"))) { kept.store(out, null); }
             Engine e2 = engine(fp, r2);
             check(!e2.check() && e2.trial == TrialState.OURS && r2.has(Msg.TRIAL_INSTALLED), "second check: " + r2);
             new File(fp.root, "metadata/gsi/dsu/one_shot_boot").delete();   // first stage consumed it
             Bytes.writeFile(db, Bytes.utf8("SQLite format 3\u0000changed on the XGIMI system"));
             check(e2.enableAgain() && new File(fp.root, "metadata/gsi/dsu/one_shot_boot").exists(), "enable again: " + r2);
+            check("LUMEN-CHOICE-V1\nstats=0\n".equals(Bytes.utf8(Files.readAllBytes(new File(fp.root, "metadata/lumen_choice").toPath()))), "a refusal from before");
             check(Arrays.equals(Files.readAllBytes(new File(carry, "xgimidisp.db").toPath()), Files.readAllBytes(db.toPath())),
                     "enable again did not take the newer picture store");
             check(e2.removeTrial() && fp.calls().contains("gsi_tool wipe") && !fp.gsiImage().exists(), "remove: " + r2);
@@ -3254,6 +3255,45 @@ public final class LiTests {
             models(CAT).remove(j);
             CAT.remove("makers");
             publishCatalog();
+        });
+        test("jump: a stock system that cannot start a trial: every job runs in the room, its module comes once and only with the sum of the list, the trial is armed", () -> {
+            resetServer();
+            publish(HB(), IMG_PLAIN, new Pub());
+            Map<String, Object> row = ixEntry(CAT, "G0130");
+            byte[] module = Bytes.utf8("a kernel module");
+            File there = new File(GH, "z9x-hb-jump/start.ko");
+            there.getParentFile().mkdirs();
+            Bytes.writeFile(there, module);
+            String start = "{\"route\": \"jump\", \"module\": \"" + base() + "z9x-hb-jump/start.ko\", \"size\": " + module.length + ", \"sha256\": \""
+                    + Bytes.sha256Hex(module) + "\", \"args\": [\"wdt=60\", \"dtb_at=0x23000000\"], \"kernels\": [\"" + "a".repeat(64) + "\", \"" + "b".repeat(64)
+                    + "\"], \"keep\": [\"debugserver\", \"feeder\"], \"metadata\": \"cache\"}";
+            row.put("start", ixMap(start));
+            publishCatalog();
+            FakeProjector fp = projector("jump_ok", "G0130");
+            Rec r = new Rec();
+            Engine e = engine(fp, r);
+            check(e.check() && e.prepareAll() && e.start(), "the trial is written: " + r);
+            String calls = Bytes.utf8(Files.readAllBytes(fp.calls.toPath()));
+            check(calls.contains("room /mnt/lumen_room ") && calls.contains("/cache") && calls.contains("gsi_tool install"), "in the room: " + calls);
+            check(fp.lastConf.contains("JUMP_SHA=" + Bytes.sha256Hex(module) + "\n") && fp.lastConf.contains("JUMP_ARGS=wdt=60,dtb_at=0x23000000\n")
+                    && fp.lastConf.contains("JUMP_META=cache\n") && fp.lastConf.contains("JUMP_KEEP=debugserver,feeder\n") && fp.lastConf.contains("JUMP_KERNELS=" + "a".repeat(64) + "," + "b".repeat(64) + "\n"), "job: " + fp.lastConf);
+            // a module with another sum: no root job at all
+            Bytes.writeFile(there, Bytes.utf8("another module!"));
+            FakeProjector fb = projector("jump_bad", "G0130");
+            Rec rb = new Rec();
+            check(!engine(fb, rb).check() && fb.rootActions.isEmpty(), "another module: " + rb + " " + fb.rootActions);
+            // a projector beside it has none of it
+            for (String[] bad : new String[][] {{"\"jump\"", "\"walk\""}, {"wdt=60", "wdt=60 rm"}, {"\"cache\"", "\"../x\""}, {"\"size\": ", "\"size\": -"}}) {
+                row.put("start", ixMap(start.replace(bad[0], bad[1])));
+                publishCatalog();
+                FakeProjector fw = projector("jump_word", "G0130");
+                check(!engine(fw, new Rec()).check() && fw.rootActions.isEmpty(), "taken: " + bad[1]);
+            }
+            row.remove("start");
+            publishCatalog();
+            FakeProjector fn = projector("jump_none", "G0130");
+            Rec rn = new Rec();
+            check(engine(fn, rn).check() && !fn.lastConf.contains("JUMP"), "no start in the list: " + fn.lastConf);
         });
         test("catalog-v3: the match rules and the stock system keys are checked (root route, properties, files, note), a model code of capitals and digits and a stock version without v are taken", () -> {
             Map<String, Object> c = ixMap(testCatalogJson());

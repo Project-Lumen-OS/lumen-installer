@@ -237,6 +237,10 @@ final class AndroidHost implements Host {
         try (InputStream in = c.getAssets().open("lumen_installer.sh")) {
             Bytes.writeFile(script, Bytes.read(in, 1 << 20));
         }
+        // the other start, read by the script on a projector that needs it (Catalog.Start)
+        try (InputStream in = c.getAssets().open("lumen_jump.sh")) {
+            Bytes.writeFile(new File(rd, "lumen_jump.sh"), Bytes.read(in, 1 << 20));
+        }
         // the picture settings for Lumen OS Live (vendors/xgimi/image/lumen_carry.sh, the same script the Lumen OS image
         // loads them with), run by the install and enable jobs; root reads it next to the job's script
         File carry = new File(rd, "lumen_carry.sh");

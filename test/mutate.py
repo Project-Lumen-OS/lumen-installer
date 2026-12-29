@@ -45,12 +45,11 @@ MUTANTS = [
     ("priv_choice_saved", SH, "  log_cmd gsi_tool status\n  kv armed 1\n  carry_save\n  choice_save\n", "  log_cmd gsi_tool status\n  kv armed 1\n  carry_save\n"),
     ("priv_choice_value", SH, "printf 'LUMEN-CHOICE-V1\\nstats=%s\\n' \"$J_STATS\"", "printf 'LUMEN-CHOICE-V1\\nstats=1\\n'"),
     ("priv_choice_only_01", SH, '  case "${J_STATS:-}" in 0|1) ;; *) kv choice none; return 0 ;; esac\n', ""),
-    ("priv_job_stats", E, '.put("STATS", statsJob())\n                .put("IMG"', '.put("IMG"'),
-    ("priv_ping_switch", E, "if (!statsOn() || version.isEmpty() || model.isEmpty()) return;", "if (version.isEmpty() || model.isEmpty()) return;"),
+    ("priv_job_stats", E, 'withChoice(new Root.Job(inPlace ? "replace" : "install", Root.newNonce()))', 'new Root.Job(inPlace ? "replace" : "install", Root.newNonce())'),
     ("priv_ping_sent", E, "        l.message(Msg.REBOOTING);\n        livePing();\n", "        l.message(Msg.REBOOTING);\n"),
     ("priv_ping_unit", E, "org.lumen.privacy.UnitId.of(unitSerial),", "unitSerial,"),
     ("priv_dump_unit", E, 'set("dump.unit", org.lumen.privacy.UnitId.of(serial));', 'set("dump.unit", serial);'),
-    ("priv_stats_default_on", E, 'public boolean statsOn() { return !"0".equals(state("stats")); }', 'public boolean statsOn() { return "1".equals(state("stats")); }'),
+    ("priv_stats_refused", E, 'return noContact() || "0".equals(state("stats")) ? "0" : "";', 'return noContact() ? "0" : "";'),
     # "No contact with Lumen servers" (lumen-privacy NoContact) on the system the app runs on: not one request, in any
     # task: python3 test/mutate.py $(grep -o '"nc_[a-z_]*"' test/mutate.py | tr -d '"')
     ("nc_catalog_asked", E, '        if (noContact()) {\n            l.log("catalog not asked', '        if (false) {\n            l.log("catalog not asked'),
@@ -65,7 +64,7 @@ MUTANTS = [
     ("nc_dump_after_collect", E, "        if (noContact()) {   // turned on while", "        if (false) {   // turned on while"),
     ("nc_ping_sent", CORE + "LivePing.java", "u -> !noContact.getAsBoolean()", "u -> true"),
     ("nc_ping_engine", E, "model, version, cfg.allowLocalHttp, this::noContact);", "model, version, cfg.allowLocalHttp, () -> false);"),
-    ("nc_job_stats", E, 'return statsOn() && !noContact() ? "1" : "0";', 'return statsOn() ? "1" : "0";'),
+    ("nc_job_stats", E, 'return noContact() || "0".equals(state("stats")) ? "0" : "";', 'return "0".equals(state("stats")) ? "0" : "";'),
     ("nc_sparks_call", "src/org/lumen/installer/NoContactTransport.java", '        if (noContact.getAsBoolean()) throw new IOException("no contact', '        if (false) throw new IOException("no contact'),
     ("nc_sparks_card", "src/org/lumen/installer/ContribCard.java", "        if (d.noContact || e.noContact()) {\n", "        if (false) {\n"),
     ("nc_sparks_gate", "src/org/lumen/installer/ContribCard.java", "new NoContactTransport(new HttpTransport(), ContribCard::noContact)", "new HttpTransport()"),
