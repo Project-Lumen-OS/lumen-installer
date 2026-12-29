@@ -1070,7 +1070,7 @@ public final class LiTests {
             check(eb.noContact() && !eb.refreshCatalog() && !eb.check() && requests().isEmpty() && rb.has(Msg.NO_CONTACT),
                     "unreadable: " + rb + " " + requests());
             // the job carries no statistics into Lumen OS Live while the switch is on
-            check("0".equals(eb.statsJob()) && eb.statsOn(), "the statistics of the next system");
+            check("0".equals(eb.statsJob()), "the statistics of the next system");
         });
         test("no contact: a redirect is a request of its own: the switch on before it, the second server gets nothing; another host or scheme is refused; five hops at most; with the switch off the redirect is followed", () -> {
             Hop a = new Hop(), b = new Hop();
@@ -2000,9 +2000,8 @@ public final class LiTests {
             avbVerify(g);
             check(!e.imageFile().exists() && !e.tailFile().exists(), "download not freed after the install");
             check("1.0.9".equals(e.state("trial.version")), "trial not recorded");
-            // the statistics choice of the screen went with the job to Lumen OS Live's first start (lumen-privacy Choice)
-            check("LUMEN-CHOICE-V1\nstats=1\n".equals(Bytes.utf8(Files.readAllBytes(new File(fp.root, "metadata/lumen_choice").toPath()))),
-                    "the choice for Lumen OS Live");
+            // nobody has refused statistics, so Lumen OS Live gets no choice, and the installed system asks in its own setup
+            check(!new File(fp.root, "metadata/lumen_choice").exists(), "a choice that nobody made");
             PingSink.take();
             e.reboot();   // the fake projector never goes down
             check(matches(fp.calls(), "(?m)^reboot") == 1 && r.last() == Msg.REBOOT_FAILED, "reboot: " + r);
@@ -2012,16 +2011,18 @@ public final class LiTests {
             check(pings.size() == 1 && pings.get(0).contains(",\"event\":\"live_prepare\"}") && pings.get(0).contains("\"unit\":\"" + unit + "\"")
                     && pings.get(0).contains("\"version\":\"1.0.9\"") && pings.get(0).contains("\"trial\":true")
                     && !pings.get(0).contains("serial") && (e.unitSerial.isEmpty() || !pings.get(0).contains(e.unitSerial)), "the Live ping: " + pings);
-            e.setStatsOn(false);
-            e.reboot();
-            check(PingSink.take().isEmpty() && !e.statsOn(), "statistics off: no ping before the restart");
-            e.setStatsOn(true);
             Rec r2 = new Rec();
+            // up to 1.0.17 the app had a switch: who had turned it off there has refused, and the next system hears that
+            java.util.Properties kept = new java.util.Properties();
+            try (java.io.InputStream in = new java.io.FileInputStream(new File(e.imageFile().getParentFile(), "state.properties"))) { kept.load(in); }
+            kept.setProperty("stats", "0");
+            try (java.io.OutputStream out = new java.io.FileOutputStream(new File(e.imageFile().getParentFile(), "state.properties"))) { kept.store(out, null); }
             Engine e2 = engine(fp, r2);
             check(!e2.check() && e2.trial == TrialState.OURS && r2.has(Msg.TRIAL_INSTALLED), "second check: " + r2);
             new File(fp.root, "metadata/gsi/dsu/one_shot_boot").delete();   // first stage consumed it
             Bytes.writeFile(db, Bytes.utf8("SQLite format 3\u0000changed on the XGIMI system"));
             check(e2.enableAgain() && new File(fp.root, "metadata/gsi/dsu/one_shot_boot").exists(), "enable again: " + r2);
+            check("LUMEN-CHOICE-V1\nstats=0\n".equals(Bytes.utf8(Files.readAllBytes(new File(fp.root, "metadata/lumen_choice").toPath()))), "a refusal from before");
             check(Arrays.equals(Files.readAllBytes(new File(carry, "xgimidisp.db").toPath()), Files.readAllBytes(db.toPath())),
                     "enable again did not take the newer picture store");
             check(e2.removeTrial() && fp.calls().contains("gsi_tool wipe") && !fp.gsiImage().exists(), "remove: " + r2);
