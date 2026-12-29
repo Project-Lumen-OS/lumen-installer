@@ -62,6 +62,8 @@ The first stage of the start verifies the system image against a footer of its o
 
 The app writes `job.conf` (a job from a fixed list, a number used once, values of a small set of characters) beside the script and starts it the way the catalog says. The script reads the file and never executes it, checks everything again, and answers in `status.txt`: `LUMENINST_START`, `KV key=value`, `LOG text`, and at the end `LUMENINST_DONE` or `LUMENINST_FAIL` with a code. When something fails after the installation has begun, `gsi_tool wipe` removes the rest.
 
+A projector whose own system knows no `/metadata` runs the whole script in a room of its own, with other mounts (`lumen_jump.sh`). The trial service of its Android ends a few seconds after its last client, and the next one would start outside that room. So in the room every call of `gsi_tool` gets a new service first.
+
 The shell of the projector is mksh with toybox, and some projectors have a 32 bit user space. So the script does not calculate with bytes, only with KiB, and the tests run it under `/bin/sh` and under mksh.
 
 ## Space

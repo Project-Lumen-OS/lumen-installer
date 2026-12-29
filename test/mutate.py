@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = "src/org/lumen/installer/core/"
-SH = "assets/lumen_installer.sh"
+SH, JM = "assets/lumen_installer.sh", "assets/lumen_jump.sh"
 SU, E, R = CORE + "StockUpdate.java", CORE + "Engine.java", CORE + "Release.java"
 G, TK = CORE + "ActionGate.java", CORE + "Task.java"
 MA, WS = "src/org/lumen/installer/MainActivity.java", "src/org/lumen/installer/WorkService.java"
@@ -431,6 +431,18 @@ MUTANTS = [
     ("keep_sh_request_kept", SH, '  # one request, one answer: it goes whatever the app decides\n  rm -f "$f"\n', ""),
     ("keep_sh_screen_always", SH, '    */*) [ -n "$v" ] && am start -n "$J_SHOW"', '    */*) am start -n "$J_SHOW"'),
     ("keep_sh_remove_leaves_request", SH, '  rm -f "$METADATA/lumen_live_next"\n  log_cmd gsi_tool wipe', "  log_cmd gsi_tool wipe"),
+    # the room of a start by jump: a trial service for every call, what a failed install says and leaves (1.0.19):
+    # python3 test/mutate.py $(grep -o '"room_[a-z_]*"' test/mutate.py | tr -d '"')
+    ("room_call_not_fresh", JM, "    gsid_fresh </dev/null >/dev/null 2>&1 || {", "    : || {"),
+    ("room_service_not_waited_for", JM, "  done\n  exit 1\n)", "  done\n  exit 0\n)"),
+    ("room_service_any_thread", JM, "grep -q '^Binder:'", "grep -q ."),
+    ("room_service_name_still_there", JM, ' || service check gsiservice | grep -q \': found\'; do', "; do"),
+    ("room_service_asked", JM, "&& kill -0 $g; do\n", "&& kill -0 $g; do service check gsiservice\n"),
+    ("room_service_one_try", JM, "for try in 1 2 3; do", "for try in 1; do"),
+    ("room_service_left_running", JM, '= "$R" ] && kill "$p"; done', '= "$R" ] && :; done'),
+    ("room_service_outside_ended", JM, '[ "$(readlink "/proc/$p/root")" = "$R" ] && kill "$p"', 'kill "$p"'),
+    ("room_tool_always_there", JM, 'if [ -n "${LI_ROOM:-}" ] && have gsi_tool; then', 'if [ -n "${LI_ROOM:-}" ]; then'),
+    ("room_dump_asks_outside", SH, '      gsi_tool\\ *) bounded "$FN_S" "$D/$name.tmp" $cmd; rc=$? ;;', "      gsi_none) ;;"),
 ]
 
 

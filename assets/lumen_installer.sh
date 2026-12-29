@@ -759,6 +759,7 @@ uimode usb webviewupdate window diskstats devicestoragemonitor color_display med
       @tvconfig) bounded "$FN_S" "$D/$name.tmp" dump_tvconfig; rc=$? ;;
       @xgimiconfig) bounded "$FN_S" "$D/$name.tmp" dump_xgimiconfig; rc=$? ;;
       @*) printf 'unknown table function\n' >"$D/$name.tmp"; rc=2 ;;
+      gsi_tool\ *) bounded "$FN_S" "$D/$name.tmp" $cmd; rc=$? ;;   # by this shell: in a room it is a function (lumen_jump.sh)
       *) $T sh -c "$cmd" >"$D/$name.tmp" 2>&1 </dev/null; rc=$? ;;
     esac
     tail -c "$(cap_of "$name")" "$D/$name.tmp" >"$D/$name.txt" 2>/dev/null

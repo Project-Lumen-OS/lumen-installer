@@ -1824,7 +1824,94 @@ public final class LiTests {
         return fp.root(j, null, 60_000L);
     }
 
+    /** the shells that the root script has to run under: that of this computer and mksh, which every projector has */
+    static List<String> shells() {
+        List<String> shells = new ArrayList<>(Arrays.asList("/bin/sh"));
+        String mk = System.getenv("LI_MKSH");
+        if (mk == null || mk.isEmpty()) for (String c : new String[] { "/opt/homebrew/bin/mksh", "/usr/local/bin/mksh", "/usr/bin/mksh", "/bin/mksh" }) if (new File(c).canExecute()) { mk = c; break; }
+        if (mk != null && new File(mk).canExecute()) shells.add(mk);
+        else if ("1".equals(System.getenv("LI_NO_MKSH"))) System.out.println("     WARN: no mksh, the stock shell run is skipped (LI_NO_MKSH=1)");
+        else fail("no mksh for the stock shell run: brew install mksh (Mac), apt install mksh (Linux), LI_MKSH=path, or LI_NO_MKSH=1 to skip");
+        return shells;
+    }
+
+    /** a job in the room of lumen_jump.sh on a projector of its own, the image and its tail beside it */
+    static Root.Job roomJob(FakeProjector fp, String action) throws Exception {
+        File img = new File(fp.files, "image.img"), tail = new File(fp.files, "image.tail");
+        if (!img.exists()) Files.copy(IMG_PLAIN.toPath(), img.toPath());
+        Bytes.writeFile(tail, new byte[4096]);
+        return new Root.Job(action, Root.newNonce()).put("IMG", img.getAbsolutePath()).put("TAIL", tail.getAbsolutePath())
+                .put("IMG_SIZE", String.valueOf(img.length())).put("TAIL_SIZE", "4096").put("TOTAL", String.valueOf(img.length() + 4096))
+                .put("USERDATA", "8589934592").put("IMG_SHA", Bytes.sha256File(img, null, null)).put("TAIL_SHA", Bytes.sha256File(tail, null, null))
+                .put("NEED_KIB", "1").put("MODEL", "G0130").put("JUMP_META", "cache");
+    }
+
+    /** the trial services of the made-up projector that still run */
+    static List<String> gsids(FakeProjector fp) throws Exception {
+        List<String> alive = new ArrayList<>();
+        File pids = new File(fp.root, "gsid.pids");
+        if (pids.exists()) for (String p : Bytes.utf8(Files.readAllBytes(pids.toPath())).trim().split("\\s+"))
+            // killed a moment ago: given half a second to be gone
+            for (int i = 0; ; i++) {
+                if (!ProcessHandle.of(Long.parseLong(p)).map(ProcessHandle::isAlive).orElse(false)) break;
+                if (i == 10) { alive.add(p); break; }
+                Thread.sleep(50);
+            }
+        return alive;
+    }
+
     static void scriptTests() throws Exception {
+        test("room: every call of the trial tool gets a trial service that nobody has asked before (that of Android 11 ends after its last client, the next one is outside the room), under both shells", () -> {
+            for (String sh : shells()) {
+                String tag = new File(sh).getName() + ": ";
+                FakeProjector fp = projector("room_" + new File(sh).getName(), "G0130");
+                fp.shell = sh;
+                Root.Result pr = script(fp, roomJob(fp, "probe"));
+                check(pr.done && "0".equals(pr.kv("trial_installed")) && "1".equals(pr.kv("gsi_tool")), tag + "probe: " + pr.failCode + " " + pr.kv);
+                Root.Result in = script(fp, roomJob(fp, "install"));
+                check(in.done && "1".equals(in.kv("armed")) && fp.gsiImage().length() == IMG_PLAIN.length() + 4096, tag + "install: " + in.failCode + " " + in.failDetail + " " + in.log);
+                new File(fp.root, "metadata/gsi/dsu/one_shot_boot").delete();
+                Root.Result en = script(fp, roomJob(fp, "enable"));
+                check(en.done && fp.calls().contains("gsi_tool enable --single-boot"), tag + "enable: " + en.failCode + " " + en.log);
+                Root.Result dump = script(fp, roomJob(fp, "dump"));
+                String said = Bytes.utf8(Files.readAllBytes(new File(fp.files, "root/dump/gsi_status.txt").toPath()));
+                check(dump.done && said.startsWith("installed"), tag + "the system info asks outside: " + said);
+                check(script(fp, roomJob(fp, "remove")).done && !fp.gsiImage().exists(), tag + "remove: " + fp.calls());
+                check(!fp.calls().contains("outside "), tag + "a call was answered outside the room: " + fp.calls());
+                int asked = 0;
+                for (String c : fp.calls().split("\n")) if (c.startsWith("gsi_tool ")) asked++;
+                check(asked > 8 && Files.readAllLines(new File(fp.root, "gsid.pids").toPath()).size() == asked, tag + asked + " calls");
+                check(gsids(fp).isEmpty(), tag + "left running: " + gsids(fp));
+                check(!fp.calls().contains("crashed"), tag + "started while the name of the last one was still listed: " + fp.calls());
+                // one that crashes at its start is started again
+                fp.flag("gsid_crash_once", true);
+                pr = script(fp, roomJob(fp, "probe"));
+                check(pr.done && fp.calls().contains("gsid crashed") && pr.log.contains("gsi_tool: normal") && !fp.calls().contains("outside ") && gsids(fp).isEmpty(), tag + "after a crash: " + pr.log);
+                // a projector without the tool: still said so
+                FakeProjector no = projector("room_no_" + new File(sh).getName(), "G0130");
+                no.shell = sh;
+                new File(no.bin, "gsi_tool").delete();
+                check("0".equals(script(no, roomJob(no, "probe")).kv("gsi_tool")) && "no_gsi_tool".equals(script(no, roomJob(no, "install")).failCode), tag + "no tool");
+            }
+        });
+        test("room: one that init has started outside the room stays, that of the room ends with it; outside a room no trial service is touched", () -> {
+            FakeProjector fp = projector("room_end", "G0130");
+            Root.Result in = script(fp, roomJob(fp, "install"));
+            check(in.done && gsids(fp).isEmpty(), "left running: " + gsids(fp));
+            // the last one of the next job counts as one outside: it stays
+            File g = new File(fp.bin, "gsid");
+            FakeProjector.exe(g, Bytes.utf8(Files.readAllBytes(g.toPath())).replace("exec sleep", "echo $$ >\"$F/gsid.outside\"\nexec sleep"));
+            Root.Result pr = script(fp, roomJob(fp, "probe"));
+            List<String> on = gsids(fp);
+            check(pr.done && on.size() == 1, "one outside the room was ended: " + on);
+            for (String p : on) ProcessHandle.of(Long.parseLong(p)).ifPresent(ProcessHandle::destroyForcibly);
+            String jump = Bytes.utf8(Files.readAllBytes(new File("assets/lumen_jump.sh").toPath()));
+            check(!Pattern.compile("gsid\\s*&").matcher(jump).find(), "a service started without waiting for it");
+            FakeProjector fn = projector("room_none", "G0130");
+            Root.Job j = roomJob(fn, "install");
+            j.params.remove("JUMP_META");
+            check(script(fn, j).done && !new File(fn.root, "gsid.pids").exists() && !fn.calls().contains("setprop"), "without a room: " + fn.calls());
+        });
         test("script: probe reports root, gsi_tool, free KiB, super KiB; read only", () -> {
             FakeProjector fp = projector("sprobe", "G0130");
             Root.Result r = script(fp, new Root.Job("probe", Root.newNonce()));
@@ -2332,12 +2419,7 @@ public final class LiTests {
         });
 
         test("dump on five stock models (the properties of G0082 G0125 G0078 G0110 G0171), under /bin/sh and mksh (the stock sh): every table line runs into its own file, the logs (logcat -b all, the last boot, pstore, dmesg), the partition table (lpdump, super's metadata only), slots, the trial's and update_engine's state, recovery logs, df; a failing or missing tool is named with its words in root/errors.txt and counted in the summary", () -> {
-            List<String> shells = new ArrayList<>(Arrays.asList("/bin/sh"));
-            String mk = System.getenv("LI_MKSH");
-            if (mk == null || mk.isEmpty()) for (String c : new String[] { "/opt/homebrew/bin/mksh", "/usr/local/bin/mksh", "/usr/bin/mksh", "/bin/mksh" }) if (new File(c).canExecute()) { mk = c; break; }
-            if (mk != null && new File(mk).canExecute()) shells.add(mk);
-            else if ("1".equals(System.getenv("LI_NO_MKSH"))) System.out.println("     WARN: no mksh, the stock shell run is skipped (LI_NO_MKSH=1)");
-            else fail("no mksh for the stock shell run: brew install mksh (Mac), apt install mksh (Linux), LI_MKSH=path, or LI_NO_MKSH=1 to skip");
+            List<String> shells = shells();
             String script = Bytes.utf8(Files.readAllBytes(new File(SCRIPT).toPath()));
             // the table's names, read from the script itself
             List<String> table = new ArrayList<>();
