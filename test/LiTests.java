@@ -3154,6 +3154,10 @@ public final class LiTests {
             FakeProjector fq = projector("titan_listed", "H0062");
             Rec r1 = new Rec();
             check(!engine(fq, r1).check() && r1.last() == Msg.MODEL_CONFIG_MISSING, "no config folder of its code: " + r1.msgs);
+            // a projector that starts by a jump runs the script in a room of its own: what the list names has to be mounted there too (it was not in 1.0.18, and every Play 6 was refused)
+            String jump = new String(Bytes.readFile(new File("assets/lumen_jump.sh"), 1 << 20), java.nio.charset.StandardCharsets.UTF_8);
+            java.util.regex.Matcher room = Pattern.compile("mountinfo \\| grep -E \"(\\^/\\([^\"]+)\"").matcher(jump);
+            check(room.find() && Pattern.compile(room.group(1)).matcher("/mnt/vendor/xgimiconfig").find(), "the room lacks the settings of the maker");
             File cf = new File(fq.root, "mnt/vendor/xgimiconfig/H0062/system.ini");
             cf.getParentFile().mkdirs();
             Bytes.writeFile(cf, Bytes.utf8("[H0062]\n"));

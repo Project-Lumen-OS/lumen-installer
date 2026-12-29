@@ -24,11 +24,11 @@ jump_room() {
   LI_ROOM=1 exec unshare -m sh -c '
     mount -o rslave none / && ! grep -q shared: /proc/self/mountinfo || { echo "LUMENINST_FAIL - room mounts" >>"$2"; exit 1; }
     R=$1; mkdir -p "$R" && mount -t tmpfs -o mode=755 tmpfs "$R" || exit 1
-    # mount does not take along what is mounted inside a folder here, so each one is bound by itself
-    P=$(while read -r a b c d m r; do echo "$m"; done </proc/self/mountinfo | grep -E "^/(vendor|data|dev|proc|sys|apex|linkerconfig|cache|config|acct|storage)(/|$)")
+    # mount does not take along what is mounted inside a folder here, so each one is bound by itself. Of /mnt only what the maker has mounted there: the settings of the model
+    P=$(while read -r a b c d m r; do echo "$m"; done </proc/self/mountinfo | grep -E "^/(vendor|mnt/vendor|data|dev|proc|sys|apex|linkerconfig|cache|config|acct|storage)(/|$)")
     for d in system vendor data dev proc sys apex linkerconfig cache mnt odm config acct storage; do [ -d "/$d" ] && mkdir "$R/$d"; done
     mount -o bind /system "$R/system" || exit 1
-    for m in $P; do [ -e "$R$m" ] || continue; mount -o bind "$m" "$R$m" || { echo "LUMENINST_FAIL - room $m" >>"$2"; exit 1; }; done
+    for m in $P; do case $m in /mnt/*) mkdir -p "$R$m" ;; esac; [ -e "$R$m" ] || continue; mount -o bind "$m" "$R$m" || { echo "LUMENINST_FAIL - room $m" >>"$2"; exit 1; }; done
     for l in bin etc product system_ext; do [ -e "/$l" ] && ln -s "$(readlink "/$l")" "$R/$l"; done
     M=$(while read -r dev at rest; do [ "$(readlink -f "$dev")" = "$(readlink -f "$3")" ] && { echo "$at"; break; }; done </proc/mounts)
     [ -n "$M" ] && mkdir "$R/metadata" && mount -o bind "$M" "$R/metadata" || { echo "LUMENINST_FAIL - room metadata" >>"$2"; exit 1; }
