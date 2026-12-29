@@ -13,7 +13,8 @@
 #
 # Jobs (job.conf: ACTION=, NONCE=, then the parameters the app computed; parsed, never sourced):
 #   probe    read only: what an app cannot see (root, gsi_tool, /metadata/gsi, a trial installed or running, a
-#            pending A/B update and what a finished one left, free space of /data in KiB, size of super in KiB).
+#            pending A/B update and what a finished one left, what a failed install left, free space of /data in KiB,
+#            size of super in KiB).
 #   install  `cat IMG TAIL | gsi_tool install --gsi-size TOTAL --userdata-size USERDATA --no-reboot`, then
 #            `gsi_tool enable --single-boot`; writes only the trial's own files (under /data/gsi and /metadata/gsi).
 #            Any failure: `gsi_tool wipe`, nothing stays armed. MODEL: the model code the app found in the signed
@@ -202,11 +203,11 @@ trial_left() {
   [ -n "$SAID" ]
 }
 # The end of a job that has begun to write a trial: word, detail (none given: what gsi_tool said, asked before the wipe has
-# its own code and words). KV trial_left 1: the wipe did not remove everything
+# its own code and words). KV trial_left 1: the wipe did not remove everything (empty: nothing seen, also after a 1 before)
 gsi_fail() {
   w=$(gsi_word "$1"); why=${2:-$(gsi_why)}
   log_cmd gsi_tool wipe
-  trial_left && kv trial_left 1
+  trial_left && kv trial_left 1 || kv trial_left ""
   fail "$w" "$why"
 }
 # the user's picture settings for Lumen OS Live (lumen_carry.sh save): its lines as LOG, its word as KV carry; a
@@ -337,7 +338,13 @@ probe)
   if have gsi_tool; then
     log_cmd gsi_tool status
   fi
-  gsi_installed && kv trial_installed 1 || kv trial_installed 0
+  if gsi_installed; then
+    kv trial_installed 1
+  else
+    kv trial_installed 0
+    # what a failed install has left: the next one removes it first, so the app counts it as free
+    trial_left && kv trial_left_kib "$(du -sk "$DATA/gsi/dsu" 2>/dev/null | awk '{print $1}')"
+  fi
   [ -e "$METADATA/gsi/dsu/one_shot_boot" ] && kv trial_one_shot 1 || kv trial_one_shot 0
   # what a replacement of the installed trial may keep (replace): its userdata's size and the tool's command
   kv trial_userdata "$(trial_userdata)"
@@ -355,8 +362,11 @@ probe)
 install)
   write_checks
   gsi_installed && fail trial_installed "remove the installed trial first"
-  # what a failed one has left takes the room that this one needs
-  trial_left && log_cmd gsi_tool wipe
+  # what a failed one has left takes the room that this one needs. What stays even so is said when this one fails too
+  if trial_left; then
+    log_cmd gsi_tool wipe
+    trial_left && kv trial_left 1
+  fi
   image_checks
   say "gsi_tool install --gsi-size $J_TOTAL --userdata-size $J_USERDATA --no-reboot"
   feed_gsi install --gsi-size "$J_TOTAL" --userdata-size "$J_USERDATA" --no-reboot

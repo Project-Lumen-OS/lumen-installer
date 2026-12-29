@@ -111,6 +111,8 @@ final class FakeProjector implements Host {
         exe(new File(bin, "id"), "#!/bin/sh\n[ -f \"$FAKE/uid\" ] && cat \"$FAKE/uid\" || echo 0\n");
         exe(new File(bin, "df"), "#!/bin/sh\n# df -k PATH\n"
                 + "k=$(cat \"$FAKE/df_kib\")\n"
+                // df_trial: the files of a trial take their room from it
+                + "[ -e \"$FAKE/df_trial\" ] && k=$((k - $(du -sk \"$FAKE/data/gsi/dsu\" | awk '{print $1}')))\n"
                 + "echo 'Filesystem 1K-blocks Used Available Use% Mounted on'\n"
                 + "echo \"/dev/block/mmcblk0p37 60000000 1000 $k 1% $2\"\n");
         exe(new File(bin, "sha256sum"), "#!/bin/sh\nexec shasum -a 256 \"$@\"\n");
@@ -208,7 +210,7 @@ final class FakeProjector implements Host {
                 + "  [ \"$2\" = --single-boot ] && echo 1 >\"$M/one_shot_boot\"\n"
                 + "  echo 'Live image enabled' ;;\n"
                 // the wipe of Android 11 leaves the name of the last trial
-                + "wipe) if [ -e \"$F/wipe_nothing\" ]; then :; elif [ -n \"${LI_ROOM:-}\" ]; then find \"$D\" \"$M\" -type f ! -name active -exec rm {} +; else rm -f \"$D\"/* \"$M\"/*; fi; echo 'wiped' ;;\n"
+                + "wipe) if [ -e \"$F/wipe_nothing\" ]; then :; elif [ -e \"$F/wipe_once_nothing\" ]; then rm \"$F/wipe_once_nothing\"; elif [ -n \"${LI_ROOM:-}\" ]; then find \"$D\" \"$M\" -type f ! -name active -exec rm {} +; else rm -f \"$D\"/* \"$M\"/*; fi; echo 'wiped' ;;\n"
                 + "*) echo \"unknown $1\" >&2; exit 2 ;;\n"
                 + "esac\n");
     }

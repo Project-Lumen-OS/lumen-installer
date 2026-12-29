@@ -1980,7 +1980,27 @@ public final class LiTests {
                 fp.flag("fail_install", true);
                 r = script(fp, roomJob(fp, "install"));
                 check("1".equals(r.kv("trial_left")) && r.log.contains("left: " + mark.getPath()), sh + " metadata: " + r.kv + " " + r.log);
+                // the check before a start hears how much it is, and nothing of it for a trial that is installed
+                Bytes.writeFile(half, new byte[3 << 20]);
+                r = script(fp, roomJob(fp, "probe"));
+                check(r.kvLong("trial_left_kib", 0) >= 3072 && r.kvLong("trial_left_kib", 0) < 4096, sh + " the room they take: " + r.kv);
+                File installed = new File(fp.root, "metadata/gsi/dsu/install_status");
+                check(installed.createNewFile(), "a trial");
+                r = script(fp, roomJob(fp, "probe"));
+                check("1".equals(r.kv("trial_installed")) && !r.kv.containsKey("trial_left_kib"), sh + " an installed one: " + r.kv);
+                check(installed.delete() && half.delete(), "gone");
+                // the check before the install ends the job: what the first removal has left is said too
+                r = script(fp, roomJob(fp, "install").put("NEED_KIB", "99999999"));
+                check("no_space".equals(r.failCode) && "1".equals(r.kv("trial_left")), sh + " no space, files left: " + r.failCode + " " + r.kv);
                 fp.flag("wipe_nothing", false);
+                r = script(fp, roomJob(fp, "install").put("NEED_KIB", "99999999"));
+                check("no_space".equals(r.failCode) && r.kv("trial_left").isEmpty() && !mark.exists(), sh + " no space, nothing left: " + r.failCode + " " + r.kv);
+                // a first removal that leaves something and a second one that does not: nothing is left
+                check(mark.createNewFile(), "a file again");
+                fp.flag("wipe_once_nothing", true);
+                r = script(fp, roomJob(fp, "install"));
+                check("gsi_install".equals(r.failCode) && r.kv.containsKey("trial_left") && r.kv("trial_left").isEmpty() && !mark.exists(), sh + " the second removal: " + r.failCode + " " + r.kv);
+                check(mark.createNewFile(), "and again");
                 fp.flag("fail_install", false);
                 int wipes = count(fp.calls(), "gsi_tool wipe");
                 r = script(fp, roomJob(fp, "install"));
@@ -3453,6 +3473,26 @@ public final class LiTests {
                 ff.flag("wipe_nothing", false);
                 check(ef.start(), "the next try: " + rf.msgs);
             }
+            // files of a broken install (the power went) take the room that the next one needs. It removes them first, so the check before it counts that room as free
+            FakeProjector ff = projector("jump_full", "G0130");
+            Rec rf = new Rec();
+            Engine ef = engine(ff, rf);
+            check(ef.check() && ef.prepareAll() && ef.check(), "prepared: " + rf);
+            byte[] junk = new byte[8 << 20];
+            new java.util.Random(1).nextBytes(junk);
+            File half = new File(ff.root, "data/gsi/dsu/userdata_gsi.img.0000");
+            Bytes.writeFile(half, junk);
+            ff.flag("df_trial", true);
+            long need = Long.parseLong(ef.state("need.bytes")) / 1024;
+            ff.dfKib(need + 2048);   // 2 MiB more than the plan without those files, 6 MiB less with them
+            check(ef.startNewest() && ff.calls().lastIndexOf("gsi_tool wipe") < ff.calls().lastIndexOf("gsi_tool install"), "files left: " + rf + " " + ff.calls());
+            // not enough even without them: refused as before, nothing is written or removed
+            FakeProjector fz = projector("jump_full_more", "G0130");
+            Bytes.writeFile(new File(fz.root, "data/gsi/dsu/userdata_gsi.img.0000"), junk);
+            fz.flag("df_trial", true);
+            fz.dfKib(need - 2048);
+            Rec rz = new Rec();
+            check(!engine(fz, rz).check() && rz.last() == Msg.NO_SPACE && !fz.calls().contains("gsi_tool wipe"), "too full: " + rz + " " + fz.calls());
             check(fp.lastConf.contains("JUMP_SHA=" + Bytes.sha256Hex(module) + "\n") && fp.lastConf.contains("JUMP_ARGS=wdt=60,dtb_at=0x23000000\n")
                     && fp.lastConf.contains("JUMP_META=cache\n") && fp.lastConf.contains("JUMP_KEEP=debugserver,feeder\n") && fp.lastConf.contains("JUMP_KERNELS=" + "a".repeat(64) + "," + "b".repeat(64) + "\n"), "job: " + fp.lastConf);
             // a module with another sum: no root job at all
